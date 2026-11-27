@@ -1,0 +1,51 @@
+[
+  {
+    "file": "samples/invoices/inv_2026_1041_clean.pdf",
+    "doc_type": "invoice",
+    "layout_note": "clean_standard",
+    "expected": {
+      "invoice_number": "INV-2026-1041",
+      "date": "2026-11-18",
+      "person_name": "Ayesha Tariq",
+      "student_id": "SUA-8821",
+      "total_amount": "52,500.00",
+      "currency": "PKR"
+    }
+  },
+  {
+    "file": "samples/invoices/inv_2026_1098_overlapping.pdf",
+    "doc_type": "invoice",
+    "layout_note": "overlapping_columns_and_slash_date",
+    "expected": {
+      "invoice_number": "INV-2026-1098-CORP",
+      "date": "24/11/2026",
+      "person_name": "NexaTech Solutions Pvt Ltd",
+      "total_amount": "240,000",
+      "currency": "PKR"
+    }
+  },
+  {
+    "file": "samples/forms/frm_enr_304_standard.pdf",
+    "doc_type": "enrollment_form",
+    "layout_note": "structured_key_value_with_checkboxes",
+    "expected": {
+      "form_id": "FRM-ENR-304",
+      "date": "2026-11-20",
+      "person_name": "Bilal Mahmood",
+      "track": "UI/UX Product Design Cohort",
+      "payment_mode": "2-Installment Plan"
+    }
+  },
+  {
+    "file": "samples/forms/frm_rfd_089_misaligned.pdf",
+    "doc_type": "refund_form",
+    "layout_note": "misaligned_coordinates_and_missing_student_id",
+    "expected": {
+      "form_id": "FRM-RFD-089",
+      "date": "Nov 22, 2026",
+      "person_name": "Hina Zafar",
+      "student_id": null,
+      "amount_paid": "28,500"
+    }
+  }
+]
