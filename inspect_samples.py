@@ -1,5 +1,7 @@
 import json
+import logging
 import sys
+import warnings
 from pathlib import Path
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
@@ -8,6 +10,15 @@ BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_SAMPLES_DIR = BASE_DIR / "samples"
 DEFAULT_MANIFEST = DEFAULT_SAMPLES_DIR / "ground_truth.json"
 SUPPORTED_EXTENSIONS = {".pdf"}
+
+
+class _WarningCaptureHandler(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__(level=logging.WARNING)
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.messages.append(record.getMessage())
 
 
 def inspect_document(file_path: str | Path) -> dict:
@@ -42,14 +53,33 @@ def inspect_document(file_path: str | Path) -> dict:
             "error": f"Empty file: '{path.name}' is 0 bytes and cannot be parsed.",
         }
 
+    pypdf_logger = logging.getLogger("pypdf")
+    handler = _WarningCaptureHandler()
+    prev_propagate = pypdf_logger.propagate
+    pypdf_logger.propagate = False
+    pypdf_logger.addHandler(handler)
+
     try:
-        reader = PdfReader(str(path))
-        pages_text = [(page.extract_text() or "").strip() for page in reader.pages]
+        with warnings.catch_warnings(record=True) as caught_warnings:
+            warnings.simplefilter("always")
+            reader = PdfReader(str(path), strict=True)
+            pages_text = [(page.extract_text() or "").strip() for page in reader.pages]
     except (PdfReadError, Exception) as exc:
         return {
             "ok": False,
             "file": str(path),
             "error": f"Corrupted or unreadable PDF '{path.name}': {exc}",
+        }
+    finally:
+        pypdf_logger.removeHandler(handler)
+        pypdf_logger.propagate = prev_propagate
+
+    warning_msgs = handler.messages + [str(w.message) for w in caught_warnings]
+    if warning_msgs:
+        return {
+            "ok": False,
+            "file": str(path),
+            "error": f"Corrupted or truncated PDF '{path.name}': {warning_msgs[0]}",
         }
 
     full_text = "\n".join(t for t in pages_text if t)
@@ -140,7 +170,6 @@ def main(args: list[str]) -> int:
                 print(f"[ERROR] {result['error']}")
         return 1 if has_failures else 0
 
-    # Default client-ready run: inspect valid samples, verify edge-case failures, and print metrics
     summary = measure_dataset()
     if not summary["ok"]:
         print(f"[ERROR] {summary['error']}")
