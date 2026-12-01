@@ -156,17 +156,17 @@ def extract_with_validation_loop(
     model_fn: Callable[[list[dict[str, str]]], str],
     max_retries: int = DEFAULT_MAX_RETRIES,
 ) -> dict:
-    """Call model_fn, parse & validate JSON, and re-prompt with strict schema on validation failure."""
+    """Call model_fn, parse & validate JSON, and re-prompt with truncated output + exact field error."""
     try:
-        messages = build_extraction_messages(document_text)
+        base_messages = build_extraction_messages(document_text)
     except ValueError as exc:
         return {"ok": False, "attempts": 0, "error": str(exc)}
 
-    schema_str = json.dumps(SKILLUP_EXTRACTION_SCHEMA, indent=2)
+    active_messages = list(base_messages)
     last_error = "Unknown validation error"
 
     for attempt in range(1, max_retries + 2):
-        raw_output = model_fn(messages)
+        raw_output = model_fn(active_messages)
         validated = validate_extracted_payload(raw_output)
         if validated["ok"]:
             return {
@@ -177,22 +177,33 @@ def extract_with_validation_loop(
 
         last_error = validated["error"]
         if attempt <= max_retries:
-            messages.append({"role": "assistant", "content": raw_output})
-            messages.append(
+            compact_bad_output = " ".join(raw_output.split())
+            if len(compact_bad_output) > 200:
+                compact_bad_output = compact_bad_output[:200] + "..."
+
+            # Keep base system/user prompt (which already holds the schema) and send only
+            # a truncated snippet of the bad output plus the exact failing field/error.
+            active_messages = [
+                base_messages[0],
+                base_messages[1],
+                {"role": "assistant", "content": compact_bad_output},
                 {
                     "role": "user",
                     "content": (
-                        f"Return ONLY valid JSON matching this schema:\n{schema_str}\n\n"
-                        f"Your previous response failed validation ({last_error}). "
+                        "Return ONLY valid JSON matching the schema above. "
+                        f"Fix this exact validation error: {last_error}. "
                         "Do not include markdown or prose."
                     ),
-                }
-            )
+                },
+            ]
 
     return {
         "ok": False,
         "attempts": max_retries + 1,
-        "error": f"Failed schema validation after {max_retries + 1} attempts: {last_error}",
+        "error": (
+            f"Extraction failed after {max_retries + 1} attempts ({last_error}). "
+            "Verify the source PDF text is readable and not a scanned image, or retry with a stronger model."
+        ),
     }
 
 
