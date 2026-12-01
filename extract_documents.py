@@ -151,12 +151,49 @@ def extract_with_local_baseline(document_text: str) -> dict:
     return validate_extracted_payload(candidate)
 
 
+def _format_repair_context(raw_output: str, validation_error: str) -> str:
+    """Keep JSON intact as a minimal snippet (isolating nested list elements); truncate non-JSON text."""
+    stripped = raw_output.strip()
+    try:
+        parsed = json.loads(stripped)
+    except json.JSONDecodeError:
+        compact = " ".join(stripped.split())
+        if len(compact) <= 200:
+            return compact
+        return compact[:200].rsplit(" ", 1)[0] + "..."
+
+    if isinstance(parsed, dict):
+        field_match = re.search(r"Schema validation failed at '([^']+)'", validation_error)
+        if field_match:
+            parts = field_match.group(1).split(".")
+            top_field = parts[0]
+            if top_field in parsed:
+                val = parsed[top_field]
+                if len(parts) >= 2 and isinstance(val, list) and parts[1].isdigit():
+                    idx = int(parts[1])
+                    if 0 <= idx < len(val):
+                        elem = val[idx]
+                        if isinstance(elem, dict):
+                            elem = {
+                                k: (v[:120] + "..." if isinstance(v, str) and len(v) > 120 else v)
+                                for k, v in elem.items()
+                            }
+                        return json.dumps({f"{top_field}[{idx}]": elem})
+                if isinstance(val, str) and len(val) > 120:
+                    val = val[:120] + "..."
+                return json.dumps({top_field: val})
+            return json.dumps({"failing_field": top_field, "present_keys": list(parsed.keys())})
+
+    compact_json = json.dumps(parsed)
+    return compact_json if len(compact_json) <= 200 else json.dumps({"type": type(parsed).__name__})
+
+
 def extract_with_validation_loop(
     document_text: str,
     model_fn: Callable[[list[dict[str, str]]], str],
     max_retries: int = DEFAULT_MAX_RETRIES,
 ) -> dict:
-    """Call model_fn, parse & validate JSON, and re-prompt with truncated output + exact field error."""
+    """Call model_fn, parse & validate JSON, and re-prompt with intact JSON snippet or truncated prose."""
     try:
         base_messages = build_extraction_messages(document_text)
     except ValueError as exc:
@@ -177,16 +214,11 @@ def extract_with_validation_loop(
 
         last_error = validated["error"]
         if attempt <= max_retries:
-            compact_bad_output = " ".join(raw_output.split())
-            if len(compact_bad_output) > 200:
-                compact_bad_output = compact_bad_output[:200] + "..."
-
-            # Keep base system/user prompt (which already holds the schema) and send only
-            # a truncated snippet of the bad output plus the exact failing field/error.
+            repair_snippet = _format_repair_context(raw_output, last_error)
             active_messages = [
                 base_messages[0],
                 base_messages[1],
-                {"role": "assistant", "content": compact_bad_output},
+                {"role": "assistant", "content": repair_snippet},
                 {
                     "role": "user",
                     "content": (
