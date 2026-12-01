@@ -64,11 +64,11 @@ def inspect_document(file_path: str | Path) -> dict:
             warnings.simplefilter("always")
             reader = PdfReader(str(path), strict=True)
             pages_text = [(page.extract_text() or "").strip() for page in reader.pages]
-    except (PdfReadError, Exception) as exc:
+    except (PdfReadError, OSError) as exc:
         return {
             "ok": False,
             "file": str(path),
-            "error": f"Corrupted or unreadable PDF '{path.name}': {exc}",
+            "error": f"Corrupted or truncated PDF '{path.name}': {exc}",
         }
     finally:
         pypdf_logger.removeHandler(handler)
