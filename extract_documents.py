@@ -3,6 +3,7 @@ import json
 import os
 import re
 import sys
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from extraction_schema import (
 from inspect_samples import BASE_DIR, DEFAULT_MANIFEST, inspect_document
 
 DEFAULT_MODEL = "gpt-4o-mini"
+DEFAULT_MAX_RETRIES = 2
 
 
 def _normalize_date(raw_date: str) -> str:
@@ -149,8 +151,55 @@ def extract_with_local_baseline(document_text: str) -> dict:
     return validate_extracted_payload(candidate)
 
 
-def extract_with_openai(document_text: str, model: str = DEFAULT_MODEL) -> dict:
-    """Call OpenAI Structured Outputs with strict JSON schema enforcement."""
+def extract_with_validation_loop(
+    document_text: str,
+    model_fn: Callable[[list[dict[str, str]]], str],
+    max_retries: int = DEFAULT_MAX_RETRIES,
+) -> dict:
+    """Call model_fn, parse & validate JSON, and re-prompt with strict schema on validation failure."""
+    try:
+        messages = build_extraction_messages(document_text)
+    except ValueError as exc:
+        return {"ok": False, "attempts": 0, "error": str(exc)}
+
+    schema_str = json.dumps(SKILLUP_EXTRACTION_SCHEMA, indent=2)
+    last_error = "Unknown validation error"
+
+    for attempt in range(1, max_retries + 2):
+        raw_output = model_fn(messages)
+        validated = validate_extracted_payload(raw_output)
+        if validated["ok"]:
+            return {
+                "ok": True,
+                "attempts": attempt,
+                "data": validated["data"],
+            }
+
+        last_error = validated["error"]
+        if attempt <= max_retries:
+            messages.append({"role": "assistant", "content": raw_output})
+            messages.append(
+                {
+                    "role": "user",
+                    "content": (
+                        f"Return ONLY valid JSON matching this schema:\n{schema_str}\n\n"
+                        f"Your previous response failed validation ({last_error}). "
+                        "Do not include markdown or prose."
+                    ),
+                }
+            )
+
+    return {
+        "ok": False,
+        "attempts": max_retries + 1,
+        "error": f"Failed schema validation after {max_retries + 1} attempts: {last_error}",
+    }
+
+
+def extract_with_openai(
+    document_text: str, model: str = DEFAULT_MODEL, max_retries: int = DEFAULT_MAX_RETRIES
+) -> dict:
+    """Call OpenAI Structured Outputs inside the schema validation & repair loop."""
     api_key = os.environ.get("OPENAI_API_KEY", "").strip()
     if not api_key:
         return {
@@ -158,19 +207,15 @@ def extract_with_openai(document_text: str, model: str = DEFAULT_MODEL) -> dict:
             "error": "OPENAI_API_KEY is not set. Export OPENAI_API_KEY or run with '--mode local'.",
         }
 
-    try:
-        messages = build_extraction_messages(document_text)
-    except ValueError as exc:
-        return {"ok": False, "error": str(exc)}
-
     from openai import OpenAI, OpenAIError
 
     client = OpenAI(api_key=api_key)
-    try:
+
+    def _call_openai(msgs: list[dict[str, str]]) -> str:
         response = client.chat.completions.create(
             model=model,
             temperature=0,
-            messages=messages,
+            messages=msgs,
             response_format={
                 "type": "json_schema",
                 "json_schema": {
@@ -180,14 +225,17 @@ def extract_with_openai(document_text: str, model: str = DEFAULT_MODEL) -> dict:
                 },
             },
         )
-    except OpenAIError as exc:
-        return {"ok": False, "error": f"OpenAI API request failed: {exc}"}
+        message = response.choices[0].message
+        if getattr(message, "refusal", None):
+            raise RuntimeError(f"Model refused extraction request: {message.refusal}")
+        return message.content or ""
 
-    message = response.choices[0].message
-    if getattr(message, "refusal", None):
-        return {"ok": False, "error": f"Model refused extraction request: {message.refusal}"}
-
-    return validate_extracted_payload(message.content or "")
+    try:
+        return extract_with_validation_loop(
+            document_text, model_fn=_call_openai, max_retries=max_retries
+        )
+    except (OpenAIError, RuntimeError) as exc:
+        return {"ok": False, "error": f"OpenAI extraction failed: {exc}"}
 
 
 def extract_from_pdf(
@@ -221,6 +269,7 @@ def extract_from_pdf(
         "ok": True,
         "file": str(file_path),
         "mode": active_mode,
+        "attempts": extracted.get("attempts", 1),
         "data": extracted["data"],
     }
 
