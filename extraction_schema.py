@@ -95,8 +95,8 @@ class LineItem(BaseModel):
 
     description: str = Field(min_length=1)
     quantity: int = Field(ge=1)
-    unit_price: float | None = None
-    line_total: float | None = None
+    unit_price: float | None
+    line_total: float | None
 
 
 class SkillUpExtractionResult(BaseModel):
@@ -107,13 +107,13 @@ class SkillUpExtractionResult(BaseModel):
     issue_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     raw_date: str = Field(min_length=1)
     person_or_org_name: str = Field(min_length=1)
-    student_id: str | None = None
-    course_or_track: str | None = None
-    payment_mode_or_status: str | None = None
-    total_amount: float | None = None
-    currency: str | None = None
-    line_items: list[LineItem] = Field(default_factory=list)
-    missing_or_uncertain_fields: list[str] = Field(default_factory=list)
+    student_id: str | None
+    course_or_track: str | None
+    payment_mode_or_status: str | None
+    total_amount: float | None
+    currency: str | None
+    line_items: list[LineItem]
+    missing_or_uncertain_fields: list[str]
 
 
 def export_schema_file(target_path: Path = SCHEMA_FILE) -> Path:
