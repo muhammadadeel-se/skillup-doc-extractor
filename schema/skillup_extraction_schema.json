@@ -1,0 +1,121 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "doc_type",
+    "document_id",
+    "issue_date",
+    "raw_date",
+    "person_or_org_name",
+    "student_id",
+    "course_or_track",
+    "payment_mode_or_status",
+    "total_amount",
+    "currency",
+    "line_items",
+    "missing_or_uncertain_fields"
+  ],
+  "properties": {
+    "doc_type": {
+      "type": "string",
+      "enum": [
+        "invoice",
+        "enrollment_form",
+        "refund_form"
+      ],
+      "description": "Category of SkillUp Academy document."
+    },
+    "document_id": {
+      "type": "string",
+      "description": "Primary identifier such as Invoice No, Ref#, Form ID, or Ticket Ref."
+    },
+    "issue_date": {
+      "type": "string",
+      "description": "Document date normalized to ISO YYYY-MM-DD format."
+    },
+    "raw_date": {
+      "type": "string",
+      "description": "Exact date string as written in the source document."
+    },
+    "person_or_org_name": {
+      "type": "string",
+      "description": "Full name of the student or corporate client organization."
+    },
+    "student_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "SkillUp student identifier (e.g., SUA-8821) or null if absent or corporate."
+    },
+    "course_or_track": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Primary course, cohort, or bootcamp title."
+    },
+    "payment_mode_or_status": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Selected checkbox option (e.g., 2-Installment Plan, Defer to Jan 2027 Cohort) or payment status (e.g., PARTIAL_PAID)."
+    },
+    "total_amount": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Final total or amount paid as a plain float without commas or currency symbols; null if not listed."
+    },
+    "currency": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Three-letter currency code (e.g., PKR) if an amount is present, otherwise null."
+    },
+    "line_items": {
+      "type": "array",
+      "description": "Itemized invoice rows; empty array for single-record forms.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "description",
+          "quantity",
+          "unit_price",
+          "line_total"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer"
+          },
+          "unit_price": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "line_total": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "missing_or_uncertain_fields": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "List of schema field names that were blank, missing, or not applicable in the source document."
+    }
+  }
+}

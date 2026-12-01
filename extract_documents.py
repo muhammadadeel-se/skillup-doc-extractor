@@ -1,0 +1,367 @@
+import argparse
+import json
+import os
+import re
+import sys
+from datetime import datetime
+from pathlib import Path
+
+from extraction_prompt import build_extraction_messages
+from extraction_schema import (
+    SKILLUP_EXTRACTION_SCHEMA,
+    export_schema_file,
+    validate_extracted_payload,
+)
+from inspect_samples import BASE_DIR, DEFAULT_MANIFEST, inspect_document
+
+DEFAULT_MODEL = "gpt-4o-mini"
+
+
+def _normalize_date(raw_date: str) -> str:
+    """Convert YYYY-MM-DD, DD/MM/YYYY, or 'Nov 22, 2026' strings into ISO YYYY-MM-DD."""
+    cleaned = raw_date.strip()
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%b %d, %Y", "%B %d, %Y"):
+        try:
+            return datetime.strptime(cleaned, fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    return cleaned
+
+
+def _parse_amount(raw_num: str) -> float:
+    return float(raw_num.replace(",", "").strip())
+
+
+def extract_with_local_baseline(document_text: str) -> dict:
+    """Deterministic schema-conforming extractor for offline verification without an API key."""
+    text = document_text.strip()
+    if not text:
+        return {"ok": False, "error": "Empty document text provided to local extractor."}
+
+    lower = text.lower()
+    if "enrollment form" in lower:
+        doc_type = "enrollment_form"
+    elif "refund request" in lower or "deferral" in lower:
+        doc_type = "refund_form"
+    else:
+        doc_type = "invoice"
+
+    id_match = re.search(r"(?:Invoice No|Ref#|Form ID|Ticket Ref):\s*([A-Z0-9-]+)", text)
+    document_id = id_match.group(1) if id_match else "UNKNOWN-ID"
+
+    date_match = re.search(
+        r"(?:Issue Date|Date|Submission Date|Filed On):\s*(\d{4}-\d{2}-\d{2}|\d{2}/\d{2}/\d{4}|[A-Za-z]{3,9}\s+\d{1,2},\s+\d{4})",
+        text,
+    )
+    raw_date = date_match.group(1) if date_match else "1970-01-01"
+    issue_date = _normalize_date(raw_date)
+
+    name_match = re.search(
+        r"(?:Billed To|Client|Full Name|Student Name):\s*([^\n(]+?)(?:\s*\(Student ID:|\s*$)",
+        text,
+        re.MULTILINE,
+    )
+    person_name = name_match.group(1).strip() if name_match else "Unknown"
+
+    sid_match = re.search(r"Student ID:\s*(SUA-\d+)", text)
+    student_id = sid_match.group(1) if sid_match else None
+
+    checkbox_match = re.search(r"\[X\]\s*([^\[\n]+)", text)
+    status_match = re.search(r"Payment Status:\s*([A-Z_]+)", text)
+    if checkbox_match:
+        payment_mode_or_status = checkbox_match.group(1).strip()
+    elif status_match:
+        payment_mode_or_status = status_match.group(1).strip()
+    else:
+        payment_mode_or_status = None
+
+    line_items: list[dict] = []
+    course_or_track: str | None = None
+
+    if doc_type == "invoice":
+        std_rows = re.findall(
+            r"^([A-Za-z][^\n]+?)\s+(\d+)\s+([\d,]+\.\d{2})$", text, re.MULTILINE
+        )
+        corp_rows = re.findall(
+            r"^([A-Za-z][^\n]+?)\s+([\d,]+)\s+(\d+)\s+([\d,]+)$", text, re.MULTILINE
+        )
+        if std_rows:
+            for desc, qty_s, amt_s in std_rows:
+                amt = _parse_amount(amt_s)
+                qty = int(qty_s)
+                line_items.append(
+                    {
+                        "description": desc.strip(),
+                        "quantity": qty,
+                        "unit_price": round(amt / qty, 2),
+                        "line_total": amt,
+                    }
+                )
+        elif corp_rows:
+            for desc, unit_s, seats_s, total_s in corp_rows:
+                line_items.append(
+                    {
+                        "description": desc.strip(),
+                        "quantity": int(seats_s),
+                        "unit_price": _parse_amount(unit_s),
+                        "line_total": _parse_amount(total_s),
+                    }
+                )
+        if line_items:
+            course_or_track = line_items[0]["description"]
+    else:
+        track_match = re.search(r"(?:Selected Track|Enrolled Course):\s*([^\n]+)", text)
+        course_or_track = track_match.group(1).strip() if track_match else None
+
+    total_match = re.search(
+        r"(?:Total Due:|Grand Total \(Exempt\):|Amount Paid:)\s*(?:PKR\s*)?([\d,]+(?:\.\d{2})?)",
+        text,
+    )
+    total_amount = _parse_amount(total_match.group(1)) if total_match else None
+    currency = "PKR" if total_amount is not None and "PKR" in text else None
+
+    missing_fields = [
+        key
+        for key, val in (
+            ("student_id", student_id),
+            ("course_or_track", course_or_track),
+            ("payment_mode_or_status", payment_mode_or_status),
+            ("total_amount", total_amount),
+            ("currency", currency),
+        )
+        if val is None
+    ]
+
+    candidate = {
+        "doc_type": doc_type,
+        "document_id": document_id,
+        "issue_date": issue_date,
+        "raw_date": raw_date,
+        "person_or_org_name": person_name,
+        "student_id": student_id,
+        "course_or_track": course_or_track,
+        "payment_mode_or_status": payment_mode_or_status,
+        "total_amount": total_amount,
+        "currency": currency,
+        "line_items": line_items,
+        "missing_or_uncertain_fields": missing_fields,
+    }
+    return validate_extracted_payload(candidate)
+
+
+def extract_with_openai(document_text: str, model: str = DEFAULT_MODEL) -> dict:
+    """Call OpenAI Structured Outputs with strict JSON schema enforcement."""
+    api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    if not api_key:
+        return {
+            "ok": False,
+            "error": "OPENAI_API_KEY is not set. Export OPENAI_API_KEY or run with '--mode local'.",
+        }
+
+    try:
+        messages = build_extraction_messages(document_text)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+
+    from openai import OpenAI, OpenAIError
+
+    client = OpenAI(api_key=api_key)
+    try:
+        response = client.chat.completions.create(
+            model=model,
+            temperature=0,
+            messages=messages,
+            response_format={
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "skillup_document_extraction",
+                    "strict": True,
+                    "schema": SKILLUP_EXTRACTION_SCHEMA,
+                },
+            },
+        )
+    except OpenAIError as exc:
+        return {"ok": False, "error": f"OpenAI API request failed: {exc}"}
+
+    message = response.choices[0].message
+    if getattr(message, "refusal", None):
+        return {"ok": False, "error": f"Model refused extraction request: {message.refusal}"}
+
+    return validate_extracted_payload(message.content or "")
+
+
+def extract_from_pdf(
+    file_path: str | Path, mode: str = "auto", model: str = DEFAULT_MODEL
+) -> dict:
+    """Safely inspect a PDF via Task 1's loader, then extract and validate structured JSON."""
+    if mode not in {"auto", "openai", "local"}:
+        return {
+            "ok": False,
+            "file": str(file_path),
+            "error": f"Invalid extraction mode '{mode}'. Choose from: auto, openai, local.",
+        }
+
+    inspected = inspect_document(file_path)
+    if not inspected["ok"]:
+        return {"ok": False, "file": str(file_path), "error": inspected["error"]}
+
+    active_mode = mode
+    if mode == "auto":
+        active_mode = "openai" if os.environ.get("OPENAI_API_KEY", "").strip() else "local"
+
+    if active_mode == "openai":
+        extracted = extract_with_openai(inspected["text"], model=model)
+    else:
+        extracted = extract_with_local_baseline(inspected["text"])
+
+    if not extracted["ok"]:
+        return {"ok": False, "file": str(file_path), "mode": active_mode, "error": extracted["error"]}
+
+    return {
+        "ok": True,
+        "file": str(file_path),
+        "mode": active_mode,
+        "data": extracted["data"],
+    }
+
+
+def _compare_to_ground_truth(extracted: dict, expected: dict) -> tuple[int, int, list[str]]:
+    """Compare schema-validated output against Task 1 ground_truth.json expected values."""
+    checks: list[tuple[str, bool]] = []
+
+    if "invoice_number" in expected:
+        checks.append(("document_id", extracted["document_id"] == expected["invoice_number"]))
+    if "form_id" in expected:
+        checks.append(("document_id", extracted["document_id"] == expected["form_id"]))
+    if "date" in expected:
+        checks.append(
+            (
+                "date",
+                extracted["raw_date"] == expected["date"]
+                and extracted["issue_date"] == _normalize_date(expected["date"]),
+            )
+        )
+    if "person_name" in expected:
+        checks.append(("person_name", extracted["person_or_org_name"] == expected["person_name"]))
+    if "student_id" in expected:
+        checks.append(("student_id", extracted["student_id"] == expected["student_id"]))
+    if "total_amount" in expected:
+        checks.append(("total_amount", extracted["total_amount"] == _parse_amount(expected["total_amount"])))
+    if "amount_paid" in expected:
+        checks.append(("amount_paid", extracted["total_amount"] == _parse_amount(expected["amount_paid"])))
+    if "currency" in expected:
+        checks.append(("currency", extracted["currency"] == expected["currency"]))
+    if "track" in expected:
+        checks.append(("track", extracted["course_or_track"] == expected["track"]))
+    if "payment_mode" in expected:
+        checks.append(("payment_mode", extracted["payment_mode_or_status"] == expected["payment_mode"]))
+
+    passed = sum(1 for _, ok in checks if ok)
+    mismatches = [name for name, ok in checks if not ok]
+    return passed, len(checks), mismatches
+
+
+def evaluate_extraction(
+    manifest_path: Path = DEFAULT_MANIFEST, mode: str = "auto", model: str = DEFAULT_MODEL
+) -> dict:
+    """Run extraction across all SkillUp Academy ground-truth samples and measure field accuracy."""
+    if not manifest_path.exists():
+        return {
+            "ok": False,
+            "error": f"Manifest not found at '{manifest_path}'. Run 'python generate_samples.py' first.",
+        }
+
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    total_fields = 0
+    matched_fields = 0
+    docs_schema_valid = 0
+    results = []
+
+    for entry in manifest:
+        pdf_path = BASE_DIR / entry["file"]
+        res = extract_from_pdf(pdf_path, mode=mode, model=model)
+        if not res["ok"]:
+            results.append(
+                {
+                    "file": entry["file"],
+                    "ok": False,
+                    "error": res["error"],
+                    "matched": "0/0",
+                    "mismatches": ["extraction_failed"],
+                }
+            )
+            continue
+
+        docs_schema_valid += 1
+        passed, count, mismatches = _compare_to_ground_truth(res["data"], entry["expected"])
+        total_fields += count
+        matched_fields += passed
+        results.append(
+            {
+                "file": entry["file"],
+                "ok": True,
+                "mode": res["mode"],
+                "doc_type": res["data"]["doc_type"],
+                "matched": f"{passed}/{count}",
+                "mismatches": mismatches,
+                "extracted": res["data"],
+            }
+        )
+
+    accuracy = round((matched_fields / total_fields) * 100, 1) if total_fields else 0.0
+    return {
+        "ok": True,
+        "documents_evaluated": len(manifest),
+        "schema_valid_documents": docs_schema_valid,
+        "field_accuracy_pct": accuracy,
+        "matched_fields": f"{matched_fields}/{total_fields}",
+        "results": results,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Extract structured JSON from SkillUp Academy invoices and forms."
+    )
+    parser.add_argument("file", nargs="?", help="Optional path to a single PDF file to extract.")
+    parser.add_argument(
+        "--mode",
+        choices=["auto", "openai", "local"],
+        default="auto",
+        help="Extraction backend: 'openai' (uses OPENAI_API_KEY), 'local' (offline baseline), or 'auto'.",
+    )
+    parser.add_argument("--model", default=DEFAULT_MODEL, help="OpenAI model name when using openai mode.")
+    args = parser.parse_args(argv)
+
+    export_schema_file()
+
+    if args.file:
+        outcome = extract_from_pdf(args.file, mode=args.mode, model=args.model)
+        if not outcome["ok"]:
+            print(f"[ERROR] {outcome['error']}")
+            return 1
+        print(json.dumps(outcome["data"], indent=2))
+        return 0
+
+    report = evaluate_extraction(mode=args.mode, model=args.model)
+    if not report["ok"]:
+        print(f"[ERROR] {report['error']}")
+        return 1
+
+    print("=== SkillUp Academy Structured Extraction Report ===")
+    print(f"Schema-valid docs : {report['schema_valid_documents']}/{report['documents_evaluated']}")
+    print(f"Field accuracy    : {report['field_accuracy_pct']}% ({report['matched_fields']})")
+    print("-" * 52)
+    for item in report["results"]:
+        if item["ok"]:
+            print(
+                f"[OK]   {item['file']} | mode={item['mode']} | type={item['doc_type']} "
+                f"| fields={item['matched']}"
+            )
+        else:
+            print(f"[FAIL] {item['file']} | {item['error']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
