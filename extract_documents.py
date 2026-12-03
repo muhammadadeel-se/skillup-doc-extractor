@@ -85,7 +85,9 @@ def extract_with_local_baseline(document_text: str) -> dict:
             r"^([A-Za-z][^\n]+?)\s+(\d+)\s+([\d,]+\.\d{2})$", text, re.MULTILINE
         )
         corp_rows = re.findall(
-            r"^([A-Za-z][^\n]+?)\s+([\d,]+)\s+(\d+)\s+([\d,]+)$", text, re.MULTILINE
+            r"^([A-Za-z][^\n:]+?)\s*([\d,]{4,}(?:\.\d{2})?)\s*(\d{1,3})\s*([\d,]{4,}(?:\.\d{2})?)$",
+            text,
+            re.MULTILINE,
         )
         if std_rows:
             for desc, qty_s, amt_s in std_rows:
@@ -101,14 +103,18 @@ def extract_with_local_baseline(document_text: str) -> dict:
                 )
         elif corp_rows:
             for desc, unit_s, seats_s, total_s in corp_rows:
-                line_items.append(
-                    {
-                        "description": desc.strip(),
-                        "quantity": int(seats_s),
-                        "unit_price": _parse_amount(unit_s),
-                        "line_total": _parse_amount(total_s),
-                    }
-                )
+                unit_val = _parse_amount(unit_s)
+                seats_val = int(seats_s)
+                total_val = _parse_amount(total_s)
+                if abs(round(unit_val * seats_val, 2) - total_val) <= 0.01:
+                    line_items.append(
+                        {
+                            "description": desc.strip(),
+                            "quantity": seats_val,
+                            "unit_price": unit_val,
+                            "line_total": total_val,
+                        }
+                    )
         if line_items:
             course_or_track = line_items[0]["description"]
     else:
@@ -282,9 +288,12 @@ def extract_with_openai(
 
 
 def extract_from_pdf(
-    file_path: str | Path, mode: str = "auto", model: str = DEFAULT_MODEL
+    file_path: str | Path,
+    mode: str = "auto",
+    model: str = DEFAULT_MODEL,
+    validate_business_rules: bool = True,
 ) -> dict:
-    """Safely inspect a PDF via Task 1's loader, then extract and validate structured JSON."""
+    """Safely inspect a PDF via Task 1's loader, extract JSON, and enforce domain field rules."""
     if mode not in {"auto", "openai", "local"}:
         return {
             "ok": False,
@@ -307,6 +316,19 @@ def extract_from_pdf(
 
     if not extracted["ok"]:
         return {"ok": False, "file": str(file_path), "mode": active_mode, "error": extracted["error"]}
+
+    if validate_business_rules:
+        from validate_fields import validate_extracted_fields
+
+        field_report = validate_extracted_fields(extracted["data"])
+        if not field_report["ok"]:
+            first_err = field_report["errors"][0]
+            return {
+                "ok": False,
+                "file": str(file_path),
+                "mode": active_mode,
+                "error": f"Field validation failed at '{first_err['field']}': {first_err['message']}",
+            }
 
     return {
         "ok": True,
