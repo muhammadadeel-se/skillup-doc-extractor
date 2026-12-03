@@ -1,6 +1,6 @@
-# SkillUp Academy — Invoice & Form Data Foundation & Structured Extraction
+# SkillUp Academy — Invoice & Form Data Foundation, Structured Extraction & Field Validation
 
-Data foundation, safe PDF validation, and strict JSON-schema extraction pipeline for SkillUp Academy invoices, enrollment forms, and deferral/refund requests.
+Data foundation, safe PDF validation, strict JSON-schema extraction, and domain field validation pipeline for SkillUp Academy invoices, enrollment forms, and deferral/refund requests.
 
 ## Quickstart & Verification
 
@@ -22,7 +22,7 @@ Data foundation, safe PDF validation, and strict JSON-schema extraction pipeline
    ```
    Exports the strict JSON schema to `schema/skillup_extraction_schema.json` and previews the system/user prompt rules.
 
-4. **Run structured extraction & measure accuracy against ground truth:**
+4. **Run structured extraction & measure accuracy against ground truth (Task 2):**
    ```bash
    # Evaluate all 4 SkillUp Academy documents (uses OPENAI_API_KEY if set, otherwise offline local baseline)
    python extract_documents.py
@@ -35,7 +35,19 @@ Data foundation, safe PDF validation, and strict JSON-schema extraction pipeline
    # python extract_documents.py --mode openai
    ```
 
-5. **Run all automated tests (Task 1 + Task 2):**
+5. **Run domain & business field validation (Task 3):**
+   ```bash
+   # Evaluate all 4 SkillUp Academy documents against academy field rules
+   python validate_fields.py
+
+   # Validate a single PDF end-to-end (extraction + business field rules)
+   python validate_fields.py samples/invoices/inv_2026_1041_clean.pdf --mode local
+
+   # Validate an already-extracted JSON payload file directly
+   python validate_fields.py --json path/to/extracted.json
+   ```
+
+6. **Run all automated tests (Task 1 + Task 2 + Task 3):**
    ```bash
    pytest -q
    ```
@@ -63,7 +75,14 @@ Data foundation, safe PDF validation, and strict JSON-schema extraction pipeline
 | Schema-Valid Outputs | `4 / 4` (100%) | Every output passes `SkillUpExtractionResult` (`extra="forbid"`) |
 | Ground-Truth Field Accuracy | `100.0%` (`21 / 21` fields) | Dates normalized to ISO `YYYY-MM-DD`; amounts parsed as floats |
 | Null-Safe Blank Field Handling | `100%` (`student_id: null`) | Blank `Student ID` on refund form flagged without hallucination |
-| Validation Retry Loop Coverage | `10 / 10` edge cases | Repairs prose drift, type errors, and bad dates within `max_retries=2` |
+| Validation Retry Loop Coverage | `10 / 10` edge cases | Repairs prose drift, type errors, and nested items within `max_retries=2` |
+
+### Task 3 — Business & Domain Field Validation (`python validate_fields.py` & `pytest`)
+| Metric | Measured Result | Notes |
+|---|---|---|
+| Field-Valid SkillUp Documents | `4 / 4` (100%) | Passes ID format, calendar date, tax reconciliation, and form rules |
+| Domain Rule Checks Passed | `100.0%` (`26 / 26` checks) | Verifies `SUA-XXXX` pattern, `raw_date` alignment, and 5% tax/exempt math |
+| Negative & Edge-Case Rejection | `7 / 7` failure suites | Catches bad IDs, Feb 30 dates, line-item math errors, and unflagged nulls |
 
 ## Engineering Decisions & Trade-Offs
 
@@ -73,5 +92,9 @@ Data foundation, safe PDF validation, and strict JSON-schema extraction pipeline
   * **Trade-Off:** Rejects partially recoverable PDFs instead of salvaging partial pages, preventing silent loss of tax or total lines at the bottom of truncated invoices without hiding real code bugs.
 * **Decision 3 (Task 2) — Unified strict JSON Schema (`extra="forbid"`, nullable optional fields, and `missing_or_uncertain_fields`):** Used a single strict schema across invoices, enrollment forms, and refund forms rather than three separate schemas, requiring both `raw_date` and normalized ISO `issue_date`.
   * **Trade-Off:** A unified schema leaves invoice-only fields (`line_items`, `total_amount`) empty or `null` on enrollment forms, slightly increasing payload size. In return, SkillUp Academy staff can drop any mixed batch of PDFs into one pipeline without pre-sorting document types, and downstream database/CSV exports receive a consistent column structure with explicit audit flags for blank fields.
-* **Decision 4 (Task 2) — Bounded schema validation & repair loop (`extract_with_validation_loop`) + dual-mode execution:** Wrapped LLM extraction in a parse-and-validate loop (`max_retries=2`) that re-prompts with `"Return ONLY valid JSON matching this schema: ..."` and the exact Pydantic error on failure, paired with an offline `--mode local` baseline.
+* **Decision 4 (Task 2) — Bounded schema validation & repair loop (`extract_with_validation_loop`) + dual-mode execution:** Wrapped LLM extraction in a parse-and-validate loop (`max_retries=2`) that sends back intact minimal JSON snippets (isolating nested list elements) on schema errors and truncated text on non-JSON prose, paired with an offline `--mode local` baseline.
   * **Trade-Off:** Retries add up to 2 extra LLM round-trips on malformed outputs and the local regex baseline will not generalize to unseen vendor templates like `gpt-4o-mini` does, but together they eliminate silent prose/schema drift in production while guaranteeing zero-cost offline verification.
+* **Decision 5 (Task 3) — Separate deterministic domain field validator (`validate_fields.py`) collecting all field errors in one pass:** Decoupled SkillUp Academy business rules (calendar validity, `raw_date` vs `issue_date` consistency, `SUA-XXXX` ID format, line-item multiplication, and 5% educational tax vs. corporate tax-exempt reconciliation) from LLM schema parsing, reporting every failing field together rather than failing fast on the first error.
+  * **Trade-Off:** Adds a post-extraction module whose deterministic rules (such as the 5% tax rate or `SUA-XXXX` ID pattern) must be updated if academy billing policies change. In return, arithmetic or source-document discrepancies never burn extra LLM retry tokens, and operations staff get a complete list of every field issue on a document in a single run.
+* **Decision 6 (Task 3) — Hard-blocking invalid values vs. audit-flagging missing optional IDs:** Required `course_or_track` and `payment_mode_or_status` as hard checks on enrollment/refund forms and required line-item math reconciliation on invoices, while allowing `student_id: null` on corporate invoices and deferral/refund forms *only* when explicitly recorded in `missing_or_uncertain_fields` (emitting an operations warning).
+  * **Trade-Off:** Permits records with blank `student_id` to enter downstream queues rather than rejecting the whole document, requiring student-ops staff to resolve flagged IDs before processing refunds; however, it avoids blocking legitimate corporate bulk invoices and deferral requests where a student omitted their ID.
