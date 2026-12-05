@@ -248,43 +248,87 @@ def extract_with_validation_loop(
 def extract_with_openai(
     document_text: str, model: str = DEFAULT_MODEL, max_retries: int = DEFAULT_MAX_RETRIES
 ) -> dict:
-    """Call OpenAI Structured Outputs inside the schema validation & repair loop."""
+    """Call OpenAI Structured Outputs with transient API retry and schema validation repair."""
     api_key = os.environ.get("OPENAI_API_KEY", "").strip()
     if not api_key:
         return {
             "ok": False,
-            "error": "OPENAI_API_KEY is not set. Export OPENAI_API_KEY or run with '--mode local'.",
+            "error": "API_AUTH_ERROR: OPENAI_API_KEY is not set. Export OPENAI_API_KEY or run with '--mode local'.",
         }
 
-    from openai import OpenAI, OpenAIError
+    from openai import (
+        APIConnectionError,
+        APITimeoutError,
+        AuthenticationError,
+        BadRequestError,
+        InternalServerError,
+        OpenAI,
+        OpenAIError,
+        RateLimitError,
+    )
+    from error_handler import NonRetryablePipelineError, run_with_transient_retry
 
-    client = OpenAI(api_key=api_key)
+    client = OpenAI(api_key=api_key, timeout=30.0, max_retries=0)
 
     def _call_openai(msgs: list[dict[str, str]]) -> str:
-        response = client.chat.completions.create(
-            model=model,
-            temperature=0,
-            messages=msgs,
-            response_format={
-                "type": "json_schema",
-                "json_schema": {
-                    "name": "skillup_document_extraction",
-                    "strict": True,
-                    "schema": SKILLUP_EXTRACTION_SCHEMA,
-                },
-            },
-        )
-        message = response.choices[0].message
-        if getattr(message, "refusal", None):
-            raise RuntimeError(f"Model refused extraction request: {message.refusal}")
-        return message.content or ""
+        def _single_request() -> str:
+            try:
+                response = client.chat.completions.create(
+                    model=model,
+                    temperature=0,
+                    messages=msgs,
+                    response_format={
+                        "type": "json_schema",
+                        "json_schema": {
+                            "name": "skillup_document_extraction",
+                            "strict": True,
+                            "schema": SKILLUP_EXTRACTION_SCHEMA,
+                        },
+                    },
+                )
+            except AuthenticationError as exc:
+                raise NonRetryablePipelineError(
+                    "API_AUTH_ERROR", f"OpenAI authentication failed (401): {exc}"
+                ) from exc
+            except BadRequestError as exc:
+                raise NonRetryablePipelineError(
+                    "SCHEMA_VALIDATION_ERROR", f"OpenAI rejected request payload (400): {exc}"
+                ) from exc
+            except RateLimitError as exc:
+                err_code = str(getattr(exc, "code", "") or "").lower()
+                err_text = str(exc).lower()
+                if "insufficient_quota" in err_code or "credit_balance_exhausted" in err_text or "insufficient_quota" in err_text:
+                    raise NonRetryablePipelineError(
+                        "API_QUOTA_EXCEEDED", f"OpenAI quota or spend limit exceeded: {exc}"
+                    ) from exc
+                raise
+            except (APITimeoutError, APIConnectionError, InternalServerError):
+                raise
+            except OpenAIError as exc:
+                raise NonRetryablePipelineError(
+                    "API_AUTH_ERROR", f"OpenAI API error: {exc}"
+                ) from exc
+
+            message = response.choices[0].message
+            if getattr(message, "refusal", None):
+                raise NonRetryablePipelineError(
+                    "SCHEMA_VALIDATION_ERROR",
+                    f"Model refused extraction request: {message.refusal}",
+                )
+            return message.content or ""
+
+        ok, result, _ = run_with_transient_retry(_single_request, max_retries=max_retries)
+        if not ok:
+            err_dict = result if isinstance(result, dict) else {"code": "API_TRANSIENT_ERROR", "message": str(result)}
+            raise RuntimeError(f"{err_dict['code']}: {err_dict['message']}")
+        return str(result)
 
     try:
         return extract_with_validation_loop(
             document_text, model_fn=_call_openai, max_retries=max_retries
         )
-    except (OpenAIError, RuntimeError) as exc:
-        return {"ok": False, "error": f"OpenAI extraction failed: {exc}"}
+    except RuntimeError as exc:
+        return {"ok": False, "error": str(exc)}
 
 
 def extract_from_pdf(
