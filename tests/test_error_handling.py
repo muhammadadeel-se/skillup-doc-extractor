@@ -99,7 +99,7 @@ def test_failure_paths_empty_corrupt_business_violations_and_non_retryable_error
     assert corrupt_res["ok"] is False
     assert corrupt_res["error_code"] == "EMPTY_OR_CORRUPT_PDF"
 
-    # 4. Business rule violation (impossible Feb 30 date) quarantined with field details
+    # 4. Business rule violation (impossible Feb 30 date) quarantined with failing field & discrepancy
     bad_date_invoice = {
         "doc_type": "invoice",
         "document_id": "INV-2026-3099",
@@ -121,6 +121,11 @@ def test_failure_paths_empty_corrupt_business_violations_and_non_retryable_error
         ],
         "missing_or_uncertain_fields": [],
     }
+    batch_in = tmp_path / "incoming"
+    batch_in.mkdir()
+    flagged_pdf = batch_in / "inv_2026_3099_bad_date.pdf"
+    flagged_pdf.write_bytes(b"%PDF-1.4\n%stub")
+
     monkeypatch.setattr(
         "error_handler.inspect_document",
         lambda _: {"ok": True, "text": "Invoice No: INV-2026-3099"},
@@ -129,11 +134,25 @@ def test_failure_paths_empty_corrupt_business_violations_and_non_retryable_error
         "error_handler.extract_from_pdf",
         lambda *args, **kwargs: {"ok": True, "mode": "local", "data": bad_date_invoice},
     )
-    biz_err_res = process_document_safely(tmp_path / "fake_valid.pdf", mode="local")
+
+    biz_err_res = process_document_safely(flagged_pdf, mode="local")
     assert biz_err_res["ok"] is False
     assert biz_err_res["error_code"] == "BUSINESS_RULE_VIOLATION"
     assert biz_err_res["stage"] == "field_validation"
-    assert any(d["rule"] == "invalid_calendar_date" for d in biz_err_res["details"])
+    assert len(biz_err_res["details"]) == 1
+    detail = biz_err_res["details"][0]
+    assert detail["field"] == "issue_date"
+    assert detail["rule"] == "invalid_calendar_date"
+    assert "2026-02-30" in detail["message"]
+
+    # Also verify the written quarantine_report.json preserves the filename, failing field, and discrepancy
+    batch_out = tmp_path / "quarantine_check"
+    process_batch_directory(batch_in, output_dir=batch_out, mode="local")
+    written_quarantine = json.loads((batch_out / "quarantine_report.json").read_text(encoding="utf-8"))
+    assert len(written_quarantine) == 1
+    assert written_quarantine[0]["file"].endswith("inv_2026_3099_bad_date.pdf")
+    assert written_quarantine[0]["details"][0]["field"] == "issue_date"
+    assert "2026-02-30" in written_quarantine[0]["details"][0]["message"]
 
     # 5. Non-retryable error (401 auth / quota exceeded) stops immediately on attempt 1
     non_retry_calls = {"count": 0}
