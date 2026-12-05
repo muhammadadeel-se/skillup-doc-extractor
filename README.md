@@ -1,6 +1,6 @@
-# SkillUp Academy — Invoice & Form Data Foundation, Structured Extraction & Field Validation
+# SkillUp Academy — Invoice & Form Data Foundation, Extraction, Validation & Error Handling
 
-Data foundation, safe PDF validation, strict JSON-schema extraction, and domain field validation pipeline for SkillUp Academy invoices, enrollment forms, and deferral/refund requests.
+End-to-end, fault-tolerant document processing pipeline for SkillUp Academy invoices, enrollment forms, and deferral/refund requests—combining safe PDF ingestion, strict JSON-schema extraction, deterministic business rule validation, and dead-letter quarantine error handling.
 
 ## Quickstart & Verification
 
@@ -47,7 +47,19 @@ Data foundation, safe PDF validation, strict JSON-schema extraction, and domain 
    python validate_fields.py --json path/to/extracted.json
    ```
 
-6. **Run all automated tests (Task 1 + Task 2 + Task 3):**
+6. **Run fault-tolerant batch processing & error handling checks (Task 4):**
+   ```bash
+   # Scan the full mixed 'samples/' folder (4 valid PDFs + 3 broken edge-case files) without crashing
+   python error_handler.py
+
+   # Export clean records and quarantined failures to JSON files for operations review
+   python error_handler.py samples --out output --mode local
+
+   # Inspect structured error classification and recovery action on a single broken file
+   python error_handler.py samples/edge_cases/corrupted_form.pdf
+   ```
+
+7. **Run all automated tests (Task 1 + Task 2 + Task 3 + Task 4):**
    ```bash
    pytest -q
    ```
@@ -58,7 +70,7 @@ Data foundation, safe PDF validation, strict JSON-schema extraction, and domain 
 * `samples/invoices/inv_2026_1098_overlapping.pdf` — Corporate bulk-seat invoice with tight multi-column spacing and `DD/MM/YYYY` date (`24/11/2026`).
 * `samples/forms/frm_enr_304_standard.pdf` — Student enrollment form with `[X]` / `[ ]` payment-plan checkboxes.
 * `samples/forms/frm_rfd_089_misaligned.pdf` — Course deferral/refund form with shifted field coordinates, written date (`Nov 22, 2026`), and blank optional `Student ID`.
-* `samples/edge_cases/` — Contains `empty_invoice.pdf`, `corrupted_form.pdf`, and `notes.txt` to verify non-crashing error handling.
+* `samples/edge_cases/` — Contains `empty_invoice.pdf`, `corrupted_form.pdf`, and `notes.txt` to verify non-crashing error handling and dead-letter quarantine.
 
 ## Measured Results
 
@@ -84,6 +96,14 @@ Data foundation, safe PDF validation, strict JSON-schema extraction, and domain 
 | Domain Rule Checks Passed | `100.0%` (`26 / 26` checks) | Verifies `SUA-XXXX` pattern, `raw_date` alignment, and 5% tax/exempt math |
 | Negative & Edge-Case Rejection | `7 / 7` failure suites | Catches bad IDs, Feb 30 dates, line-item math errors, and unflagged nulls |
 
+### Task 4 — Fault-Tolerant Batch Execution & Error Handling (`python error_handler.py` & `pytest`)
+| Metric | Measured Result | Notes |
+|---|---|---|
+| Mixed Batch Unhandled Crashes | `0 / 7` (0% crash rate) | Processes valid and broken files in one run without halting |
+| Valid Records Exported | `4 / 4` (100% of valid docs) | Written cleanly to `validated_records.json` |
+| Broken Inputs Quarantined | `3 / 3` (`EMPTY_OR_CORRUPT_PDF`: 2, `UNSUPPORTED_FILE_TYPE`: 1) | Logged to `quarantine_report.json` with stage, code, and recovery action |
+| Error-Handling Failure Suites | `6 / 6` failure scenarios | Covers empty paths, missing files, corrupt PDFs, business violations, 401/quota fail-fast, and transient retries |
+
 ## Engineering Decisions & Trade-Offs
 
 * **Decision 1 (Task 1) — Programmatic PDF generation (`reportlab`) with `ground_truth.json`:** Built a deterministic generator for SkillUp Academy invoices and forms rather than scraping public templates.
@@ -98,3 +118,7 @@ Data foundation, safe PDF validation, strict JSON-schema extraction, and domain 
   * **Trade-Off:** Adds a post-extraction module whose deterministic rules (such as the 5% tax rate or `SUA-XXXX` ID pattern) must be updated if academy billing policies change. In return, arithmetic or source-document discrepancies never burn extra LLM retry tokens, and operations staff get a complete list of every field issue on a document in a single run.
 * **Decision 6 (Task 3) — Hard-blocking invalid values vs. audit-flagging missing optional IDs:** Required `course_or_track` and `payment_mode_or_status` as hard checks on enrollment/refund forms and required line-item math reconciliation on invoices, while allowing `student_id: null` on corporate invoices and deferral/refund forms *only* when explicitly recorded in `missing_or_uncertain_fields` (emitting an operations warning).
   * **Trade-Off:** Permits records with blank `student_id` to enter downstream queues rather than rejecting the whole document, requiring student-ops staff to resolve flagged IDs before processing refunds; however, it avoids blocking legitimate corporate bulk invoices and deferral requests where a student omitted their ID.
+* **Decision 7 (Task 4) — Per-file error boundaries with dead-letter quarantine reports (`error_handler.py`) instead of fail-fast batch aborts:** Isolated every document inside `process_document_safely` so one corrupt PDF, empty input, or business rule violation never terminates a batch run, exporting valid records to `validated_records.json` and routing failures with stage, error code, and `recommended_action` to `quarantine_report.json`.
+  * **Trade-Off:** Operations staff must monitor a separate quarantine file rather than assuming a zero exit code means every file in the input folder succeeded, and writing two output artifacts adds slight I/O overhead. In return, legitimate student enrollments and corporate invoices are never blocked by a single malformed upload.
+* **Decision 8 (Task 4) — Separating retryable transient API faults from non-retryable errors (`run_with_transient_retry`):** Configured `OpenAI(..., max_retries=0)` and handled retries explicitly so temporary rate limits (`429`), `503` overloads, and timeouts retry with bounded exponential backoff, while `401` authentication failures, `insufficient_quota` billing limits, and damaged PDFs fail immediately on attempt 1.
+  * **Trade-Off:** Custom retry classification adds wrapper code around SDK calls instead of relying solely on default client retries. In return, permanent configuration or billing failures surface immediately without wasting latency, while transient network blips recover automatically.
