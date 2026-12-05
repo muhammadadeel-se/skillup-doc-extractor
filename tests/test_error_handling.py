@@ -2,19 +2,21 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from error_handler import (
     NonRetryablePipelineError,
+    TransientPipelineError,
     main as error_cli_main,
     process_batch_directory,
     process_document_safely,
     run_with_transient_retry,
 )
 from generate_samples import BASE_DIR, generate_all
-from validate_fields import validate_extracted_fields
 
 
 def test_main_path_mixed_batch_quarantine_and_transient_retry(tmp_path: Path):
@@ -40,13 +42,13 @@ def test_main_path_mixed_batch_quarantine_and_transient_retry(tmp_path: Path):
     assert len(quarantine_records) == 3
     assert all("recommended_action" in item for item in quarantine_records)
 
-    # 2. Transient API error (e.g. 429 rate limit) recovers automatically on retry
+    # 2. Explicit transient API error (e.g. 429 rate limit) recovers automatically on retry
     attempts = {"count": 0}
 
     def flaky_api_call() -> str:
         attempts["count"] += 1
         if attempts["count"] < 2:
-            raise TimeoutError("Simulated transient 429/timeout")
+            raise TransientPipelineError("Simulated transient 429 rate limit")
         return "recovered_payload"
 
     ok, payload, total_attempts = run_with_transient_retry(
@@ -161,3 +163,14 @@ def test_failure_paths_empty_corrupt_business_violations_and_non_retryable_error
     assert ok_t is False
     assert attempts_t == 3
     assert err_t["code"] == "API_TRANSIENT_ERROR"
+
+    # 7. Programming bug (KeyError) is NOT swallowed or retried—propagates immediately on attempt 1
+    bug_calls = {"count": 0}
+
+    def internal_code_bug():
+        bug_calls["count"] += 1
+        raise KeyError("unexpected_internal_key")
+
+    with pytest.raises(KeyError):
+        run_with_transient_retry(internal_code_bug, max_retries=2, base_delay=0.0)
+    assert bug_calls["count"] == 1

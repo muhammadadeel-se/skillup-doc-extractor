@@ -40,6 +40,10 @@ ERROR_GUIDANCE: dict[str, str] = {
 }
 
 
+class TransientPipelineError(Exception):
+    """Raised for temporary external/API faults (429 rate limits, 503 overloads, network timeouts)."""
+
+
 class NonRetryablePipelineError(Exception):
     """Raised when an error cannot be fixed by retrying (e.g., 401 auth or billing quota)."""
 
@@ -49,13 +53,24 @@ class NonRetryablePipelineError(Exception):
         self.message = message
 
 
+DEFAULT_RETRYABLE_EXCEPTIONS: tuple[type[BaseException], ...] = (
+    TransientPipelineError,
+    TimeoutError,
+    ConnectionError,
+)
+
+
 def run_with_transient_retry(
     operation: Callable[[], T],
     max_retries: int = 2,
     base_delay: float = 0.5,
     sleep_fn: Callable[[float], None] = time.sleep,
+    retryable_exceptions: tuple[type[BaseException], ...] = DEFAULT_RETRYABLE_EXCEPTIONS,
 ) -> tuple[bool, T | dict, int]:
-    """Execute an API/IO operation with bounded exponential backoff on transient failures only."""
+    """Execute an API/network operation with exponential backoff on explicit transient errors only.
+
+    Programming errors (e.g., KeyError, TypeError, AttributeError) are not caught and propagate immediately.
+    """
     last_message = "Transient operation failed"
     for attempt in range(1, max_retries + 2):
         try:
@@ -70,7 +85,7 @@ def run_with_transient_retry(
                 },
                 attempt,
             )
-        except Exception as exc:
+        except retryable_exceptions as exc:
             last_message = f"{type(exc).__name__}: {exc}"
             if attempt <= max_retries:
                 delay = base_delay * (2 ** (attempt - 1))

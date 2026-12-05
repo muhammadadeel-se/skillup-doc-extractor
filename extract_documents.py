@@ -266,7 +266,11 @@ def extract_with_openai(
         OpenAIError,
         RateLimitError,
     )
-    from error_handler import NonRetryablePipelineError, run_with_transient_retry
+    from error_handler import (
+        NonRetryablePipelineError,
+        TransientPipelineError,
+        run_with_transient_retry,
+    )
 
     client = OpenAI(api_key=api_key, timeout=30.0, max_retries=0)
 
@@ -297,13 +301,17 @@ def extract_with_openai(
             except RateLimitError as exc:
                 err_code = str(getattr(exc, "code", "") or "").lower()
                 err_text = str(exc).lower()
-                if "insufficient_quota" in err_code or "credit_balance_exhausted" in err_text or "insufficient_quota" in err_text:
+                if (
+                    "insufficient_quota" in err_code
+                    or "credit_balance_exhausted" in err_text
+                    or "insufficient_quota" in err_text
+                ):
                     raise NonRetryablePipelineError(
                         "API_QUOTA_EXCEEDED", f"OpenAI quota or spend limit exceeded: {exc}"
                     ) from exc
-                raise
-            except (APITimeoutError, APIConnectionError, InternalServerError):
-                raise
+                raise TransientPipelineError(f"RateLimitError (429): {exc}") from exc
+            except (APITimeoutError, APIConnectionError, InternalServerError) as exc:
+                raise TransientPipelineError(f"{type(exc).__name__}: {exc}") from exc
             except OpenAIError as exc:
                 raise NonRetryablePipelineError(
                     "API_AUTH_ERROR", f"OpenAI API error: {exc}"
@@ -319,7 +327,11 @@ def extract_with_openai(
 
         ok, result, _ = run_with_transient_retry(_single_request, max_retries=max_retries)
         if not ok:
-            err_dict = result if isinstance(result, dict) else {"code": "API_TRANSIENT_ERROR", "message": str(result)}
+            err_dict = (
+                result
+                if isinstance(result, dict)
+                else {"code": "API_TRANSIENT_ERROR", "message": str(result)}
+            )
             raise RuntimeError(f"{err_dict['code']}: {err_dict['message']}")
         return str(result)
 
