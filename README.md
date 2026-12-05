@@ -99,6 +99,7 @@ End-to-end, fault-tolerant document processing pipeline for SkillUp Academy invo
 ### Task 4 — Fault-Tolerant Batch Execution & Error Handling (`python error_handler.py` & `pytest`)
 | Metric | Measured Result | Notes |
 |---|---|---|
+| Operational Batch Yield | `4 / 7` (`57.1%`) | Clean yield across the mixed `samples/` batch (`4` valid PDFs exported vs. `3` broken files quarantined) |
 | Mixed Batch Unhandled Crashes | `0 / 7` (0% crash rate) | Processes valid and broken files in one run without halting |
 | Valid Records Exported | `4 / 4` (100% of valid docs) | Written cleanly to `validated_records.json` |
 | Broken Inputs Quarantined | `3 / 3` (`EMPTY_OR_CORRUPT_PDF`: 2, `UNSUPPORTED_FILE_TYPE`: 1) | Logged to `quarantine_report.json` with stage, code, and recovery action |
