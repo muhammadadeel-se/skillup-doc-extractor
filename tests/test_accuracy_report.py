@@ -10,6 +10,7 @@ from accuracy_report import (
     compute_quarantine_worked_example,
     evaluate_ground_truth_accuracy,
     generate_accuracy_report,
+    list_pipeline_inputs,
     main as accuracy_cli_main,
 )
 from generate_samples import BASE_DIR, generate_all, generate_holdout
@@ -19,6 +20,15 @@ from inspect_samples import inspect_document
 def test_main_path_accuracy_report_holdout_and_three_metric_split(tmp_path: Path):
     generate_all()
     generate_holdout()
+
+    # 0. Input discovery lists all 8 files (4 known templates + 3 edge cases + 1 holdout)
+    listed = list_pipeline_inputs()
+    assert listed["ok"] is True
+    assert listed["total_unique_files"] == 8
+    assert len(listed["known_templates"]) == 4
+    assert len(listed["edge_cases"]) == 3
+    assert len(listed["holdout_files"]) == 1
+    assert accuracy_cli_main(["--list-inputs"]) == 0
 
     report_dir = tmp_path / "reports"
     report = generate_accuracy_report(
@@ -88,9 +98,9 @@ def test_main_path_accuracy_report_holdout_and_three_metric_split(tmp_path: Path
     assert "57.1%" in md_text
     assert "`TechVista Solutions (Pvt.) Ltd.` | `Unknown`" in md_text
 
-    # 6. CLI invocation exits 0 cleanly
+    # 6. CLI invocation exits 0 cleanly with --min-accuracy 95.0 gate
     cli_dir = tmp_path / "cli_reports"
-    exit_code = accuracy_cli_main(["--out", str(cli_dir), "--mode", "local"])
+    exit_code = accuracy_cli_main(["--out", str(cli_dir), "--mode", "local", "--min-accuracy", "95.0"])
     assert exit_code == 0
     assert (cli_dir / "accuracy_report.md").exists()
 

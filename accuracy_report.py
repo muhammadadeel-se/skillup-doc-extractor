@@ -123,6 +123,48 @@ def _load_manifest(manifest_path: str | Path | None) -> tuple[bool, list[dict] |
     return True, payload
 
 
+def list_pipeline_inputs(
+    manifest_path: str | Path | None = DEFAULT_MANIFEST,
+    holdout_manifest_path: str | Path | None = DEFAULT_HOLDOUT_MANIFEST,
+    batch_dir: str | Path | None = BASE_DIR / "samples",
+) -> dict:
+    """List every file evaluated across field_accuracy, holdout_accuracy, and batch_yield."""
+    ok, loaded_gt = _load_manifest(manifest_path)
+    if not ok:
+        return {"ok": False, "error": str(loaded_gt)}
+
+    known_templates = [str(entry["file"]) for entry in loaded_gt]  # type: ignore[union-attr]
+
+    holdout_files: list[str] = []
+    if holdout_manifest_path is not None:
+        ok_ho, loaded_ho = _load_manifest(holdout_manifest_path)
+        if not ok_ho:
+            return {"ok": False, "error": str(loaded_ho)}
+        holdout_files = [str(entry["file"]) for entry in loaded_ho]  # type: ignore[union-attr]
+
+    batch_files: list[str] = []
+    if batch_dir is not None and Path(batch_dir).exists():
+        for p in sorted(Path(batch_dir).rglob("*")):
+            if p.is_file() and p.name != "ground_truth.json":
+                try:
+                    rel = str(p.relative_to(BASE_DIR)).replace("\\", "/")
+                except ValueError:
+                    rel = str(p).replace("\\", "/")
+                batch_files.append(rel)
+
+    edge_cases = [f for f in batch_files if f not in set(known_templates)]
+    all_unique = sorted(set(known_templates) | set(edge_cases) | set(holdout_files))
+
+    return {
+        "ok": True,
+        "total_unique_files": len(all_unique),
+        "known_templates": known_templates,
+        "edge_cases": edge_cases,
+        "holdout_files": holdout_files,
+        "all_files": all_unique,
+    }
+
+
 def evaluate_ground_truth_accuracy(
     manifest_path: str | Path | None = DEFAULT_MANIFEST,
     mode: str = "auto",
@@ -598,7 +640,12 @@ def main(argv: list[str] | None = None) -> int:
         "--min-accuracy",
         type=float,
         default=0.0,
-        help="Minimum required Known-Template Field Accuracy %% (exits non-zero if below threshold).",
+        help="Minimum required Known-Template Field Accuracy %% on field_accuracy (exits non-zero if below threshold).",
+    )
+    parser.add_argument(
+        "--list-inputs",
+        action="store_true",
+        help="Print all 8 pipeline input files grouped by samples/ and holdout/ and exit.",
     )
     parser.add_argument(
         "--json",
@@ -607,6 +654,27 @@ def main(argv: list[str] | None = None) -> int:
         help="Print the full machine-readable JSON report to stdout.",
     )
     args = parser.parse_args(argv)
+
+    if args.list_inputs:
+        listed = list_pipeline_inputs(
+            manifest_path=args.manifest,
+            holdout_manifest_path=args.holdout_manifest,
+            batch_dir=args.batch_dir,
+        )
+        if not listed["ok"]:
+            print(f"[ERROR] {listed['error']}")
+            return 1
+        print(f"Total pipeline files evaluated: {listed['total_unique_files']}")
+        print(f"samples/ known-template baseline ({len(listed['known_templates'])}):")
+        for f in listed["known_templates"]:
+            print(f"  - {f}")
+        print(f"samples/ edge cases ({len(listed['edge_cases'])}):")
+        for f in listed["edge_cases"]:
+            print(f"  - {f}")
+        print(f"holdout/ unseen benchmark ({len(listed['holdout_files'])}):")
+        for f in listed["holdout_files"]:
+            print(f"  - {f}")
+        return 0
 
     report = generate_accuracy_report(
         manifest_path=args.manifest,
