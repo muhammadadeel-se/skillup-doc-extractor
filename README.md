@@ -1,6 +1,6 @@
-# SkillUp Academy — Invoice & Form Data Foundation, Extraction, Validation & Error Handling
+# SkillUp Academy — Invoice & Form Data Foundation, Extraction, Validation, Error Handling & Accuracy Report
 
-End-to-end, fault-tolerant document processing pipeline for SkillUp Academy invoices, enrollment forms, and deferral/refund requests—combining safe PDF ingestion, strict JSON-schema extraction, deterministic business rule validation, and dead-letter quarantine error handling.
+End-to-end, fault-tolerant document processing pipeline for SkillUp Academy invoices, enrollment forms, and deferral/refund requests—combining safe PDF ingestion, strict JSON-schema extraction, deterministic business rule validation, dead-letter quarantine error handling, and two-metric extraction accuracy & operational yield reporting.
 
 ## Quickstart & Verification
 
@@ -59,7 +59,16 @@ End-to-end, fault-tolerant document processing pipeline for SkillUp Academy invo
    python error_handler.py samples/edge_cases/corrupted_form.pdf
    ```
 
-7. **Run all automated tests (Task 1 + Task 2 + Task 3 + Task 4):**
+7. **Generate & check the SkillUp Academy Accuracy & Operational Yield Report (Task 5):**
+   ```bash
+   # Generate reports/accuracy_report.json and reports/accuracy_report.md and print the summary
+   python accuracy_report.py --mode local
+
+   # Enforce a minimum Ground-Truth Field Accuracy regression gate (exits non-zero if below threshold)
+   python accuracy_report.py --mode local --min-accuracy 95.0
+   ```
+
+8. **Run all automated tests (Task 1 + Task 2 + Task 3 + Task 4 + Task 5):**
    ```bash
    pytest -q
    ```
@@ -105,6 +114,14 @@ End-to-end, fault-tolerant document processing pipeline for SkillUp Academy invo
 | Broken Inputs Quarantined | `3 / 3` (`EMPTY_OR_CORRUPT_PDF`: 2, `UNSUPPORTED_FILE_TYPE`: 1) | Logged to `quarantine_report.json` with stage, code, and recovery action |
 | Error-Handling Failure Suites | `7 / 7` failure scenarios | Covers empty paths, missing files, corrupt PDFs, business violations, 401/quota fail-fast, transient retries, and immediate propagation of programming bugs |
 
+### Task 5 — Extraction Accuracy & Operational Yield Report (`python accuracy_report.py` & `pytest`)
+| Metric | Audience | Measured Result | Notes |
+|---|---|---|---|
+| Ground-Truth Field Accuracy | Extraction Quality (ML / Product) | `21 / 21` (`100.0%`) | Exact field matches across all `4` ground-truth academy documents (`document_id`, `date`, `person_name`, `student_id`, `total_amount`, `currency`, `track`, `payment_mode`) |
+| Operational Batch Yield | Operations Health (Finance / Ops) | `4 / 7` (`57.1%`) | Reported separately from extraction accuracy (`4` clean records vs. `3` quarantined edge files, `0` crashes) |
+| Quarantined Ground-Truth Worked Example | Audit / Regression Integrity | `(21 - 6) / 21 = 15 / 21` (`71.4%`) | Code-computed example (`compute_quarantine_worked_example`): if `samples/invoices/inv_2026_1041_clean.pdf` (`6` fields) is quarantined, its `6` fields stay in the `21`-field denominator and score `0` |
+| Report Artifacts & Failure Suites | Client / CI Readiness | `reports/accuracy_report.{json,md}` + `5 / 5` failure checks | Covers quarantined ground-truth denominator retention, `None`/empty paths, missing manifest, corrupt JSON, and `--min-accuracy` gate |
+
 ## Engineering Decisions & Trade-Offs
 
 * **Decision 1 (Task 1) — Programmatic PDF generation (`reportlab`) with `ground_truth.json`:** Built a deterministic generator for SkillUp Academy invoices and forms rather than scraping public templates.
@@ -125,3 +142,5 @@ End-to-end, fault-tolerant document processing pipeline for SkillUp Academy invo
   * **Trade-Off:** Requires wrapping SDK-specific transient exceptions (`RateLimitError`, `APITimeoutError`, `APIConnectionError`, `InternalServerError`) into `TransientPipelineError` at the API adapter boundary instead of relying on a generic catch-all. In return, real code bugs surface immediately on attempt 1 rather than burning retry backoff delays.
 * **Decision 9 (Task 4) — Merging 0-byte empty PDFs and `PdfReadError` corrupted/truncated PDFs under `EMPTY_OR_CORRUPT_PDF`:** Both 0-byte uploads (`empty_invoice.pdf`, caught by the pre-parser size guard) and structurally damaged or truncated PDFs (`corrupted_form.pdf`, caught by `pypdf`'s `PdfReadError`) are mapped to the single quarantine code `EMPTY_OR_CORRUPT_PDF`.
   * **Trade-Off:** Merging two distinct ingestion failure mechanisms into one error code sacrifices granular telemetry in `error_breakdown` (ops cannot distinguish an interrupted 0-byte upload from a malformed LMS export without reading `error_message`). In return, finance and operations staff receive one unified quarantine bucket with a single, identical remediation step ("re-export or re-download the PDF from the billing/LMS portal") instead of maintaining duplicate recovery workflows.
+* **Decision 10 (Task 5) — Separating Ground-Truth Field Accuracy from Operational Batch Yield and scoring quarantined ground-truth documents as `0` in the denominator (`accuracy_report.py`):** Kept extraction quality (`21 / 21 = 100.0%` across `ground_truth.json`) strictly separate from operational batch throughput (`4 / 7 = 57.1%` across the mixed `samples/` directory), while retaining quarantined ground-truth documents in the field-accuracy denominator with `0` matched fields (verified via `compute_quarantine_worked_example`: `(21 - 6) / 21 = 15 / 21 = 71.4%`).
+  * **Trade-Off:** Reporting two headline metrics and penalizing quarantined ground-truth documents in the denominator produces lower, more conservative accuracy figures whenever a pipeline regression causes valid documents to fail validation, and requires maintaining two report sections instead of one blended percentage. In return, it eliminates survivorship bias (where broken documents silently vanish from the denominator to inflate accuracy) and gives ML engineers and finance/ops teams exact, unmixed signals for their respective decisions.
