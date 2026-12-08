@@ -1,3 +1,4 @@
+import copy
 import json
 import sys
 from pathlib import Path
@@ -98,25 +99,79 @@ def test_main_path_accuracy_report_holdout_and_three_metric_split(tmp_path: Path
     assert "57.1%" in md_text
     assert "`TechVista Solutions (Pvt.) Ltd.` | `Unknown`" in md_text
 
-    # 6. CLI invocation exits 0 cleanly with --min-accuracy 95.0 gate
+    # 6. CLI invocation exits 0 cleanly with --min-accuracy 95.0 gate (holdout 80% & yield 57.1% do not block)
     cli_dir = tmp_path / "cli_reports"
     exit_code = accuracy_cli_main(["--out", str(cli_dir), "--mode", "local", "--min-accuracy", "95.0"])
     assert exit_code == 0
     assert (cli_dir / "accuracy_report.md").exists()
 
 
-def test_failure_paths_quarantined_ground_truth_denominator_and_bad_inputs(tmp_path: Path):
+def test_failure_paths_gate_blocks_on_miss_and_quarantine_denominator(tmp_path: Path, capsys):
     generate_all()
     generate_holdout()
     manifest_path = BASE_DIR / "samples" / "ground_truth.json"
 
+    # 1. CI Gate failure path: manifest with a deliberately wrong expected value forces a real miss (20/21 = 95.2%)
+    # and running --min-accuracy 100.0 against that report exits non-zero (1)
+    raw_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    entries = raw_manifest["documents"] if isinstance(raw_manifest, dict) else raw_manifest
+
+    one_miss_entries = copy.deepcopy(entries)
+    one_miss_entries[0]["expected"]["person_name"] = "Deliberate Wrong Expected Name"
+    one_miss_manifest = tmp_path / "one_miss_gt.json"
+    one_miss_manifest.write_text(json.dumps(one_miss_entries, indent=2), encoding="utf-8")
+
+    miss_eval = evaluate_ground_truth_accuracy(manifest_path=one_miss_manifest, mode="local")
+    assert miss_eval["ok"] is True
+    assert miss_eval["matched_fields"] == "20/21"
+    assert miss_eval["accuracy_pct"] == 95.2
+
+    capsys.readouterr()
+    gate_exit_100 = accuracy_cli_main(
+        [
+            "--manifest",
+            str(one_miss_manifest),
+            "--out",
+            str(tmp_path / "gate_100"),
+            "--mode",
+            "local",
+            "--min-accuracy",
+            "100.0",
+        ]
+    )
+    gate_out_100 = capsys.readouterr().out
+    assert gate_exit_100 == 1
+    assert "[ERROR]" in gate_out_100
+    assert "95.2%" in gate_out_100
+    assert "100.0%" in gate_out_100
+
+    # Also verify ship-level --min-accuracy 95.0 blocks when 2 fields miss (19/21 = 90.5%)
+    two_miss_entries = copy.deepcopy(one_miss_entries)
+    two_miss_entries[1]["expected"]["currency"] = "USD"
+    two_miss_manifest = tmp_path / "two_miss_gt.json"
+    two_miss_manifest.write_text(json.dumps(two_miss_entries, indent=2), encoding="utf-8")
+
+    gate_exit_95 = accuracy_cli_main(
+        [
+            "--manifest",
+            str(two_miss_manifest),
+            "--out",
+            str(tmp_path / "gate_95"),
+            "--mode",
+            "local",
+            "--min-accuracy",
+            "95.0",
+        ]
+    )
+    assert gate_exit_95 == 1
+
+    # 2. Quarantined ground-truth document scores 0 out of its expected fields (no survivorship bias)
     baseline = evaluate_ground_truth_accuracy(manifest_path=manifest_path, mode="local")
     assert baseline["ok"] is True
     first_doc = baseline["per_document"][0]
     first_doc_rel = first_doc["file"]
     first_doc_fields = first_doc["expected"]
 
-    # 1. Quarantined ground-truth document scores 0 out of its expected fields (no survivorship bias)
     degraded = evaluate_ground_truth_accuracy(
         manifest_path=manifest_path,
         mode="local",
@@ -143,20 +198,20 @@ def test_failure_paths_quarantined_ground_truth_denominator_and_bad_inputs(tmp_p
     assert worked["ok"] is True
     assert worked["after_quarantine_expected"] == 21
 
-    # 2. Empty string, whitespace, and None manifest paths fail cleanly without crashing
+    # 3. Empty string, whitespace, and None manifest paths fail cleanly without crashing
     for bad_path in ("", "   ", None):
         res = evaluate_ground_truth_accuracy(manifest_path=bad_path, mode="local")
         assert res["ok"] is False
         assert "empty" in res["error"].lower()
 
-    # 3. Missing manifest file returns a clear message
+    # 4. Missing manifest file returns a clear message
     missing_res = evaluate_ground_truth_accuracy(
         manifest_path=tmp_path / "does_not_exist.json", mode="local"
     )
     assert missing_res["ok"] is False
     assert "not found" in missing_res["error"].lower()
 
-    # 4. Corrupted JSON manifest & empty [] manifest do not crash with JSONDecodeError / ZeroDivisionError
+    # 5. Corrupted JSON manifest & empty [] manifest do not crash with JSONDecodeError / ZeroDivisionError
     corrupt_manifest = tmp_path / "corrupt_gt.json"
     corrupt_manifest.write_text("{not valid json", encoding="utf-8")
     corrupt_res = evaluate_ground_truth_accuracy(manifest_path=corrupt_manifest, mode="local")
@@ -169,11 +224,5 @@ def test_failure_paths_quarantined_ground_truth_denominator_and_bad_inputs(tmp_p
     assert empty_list_res["ok"] is False
     assert "non-empty" in empty_list_res["error"].lower()
 
-    # 5. CLI handles missing manifest and failing --min-accuracy threshold with exit code 1
+    # 6. CLI handles missing manifest cleanly with exit code 1
     assert accuracy_cli_main(["--manifest", str(tmp_path / "missing.json")]) == 1
-    assert (
-        accuracy_cli_main(
-            ["--manifest", str(manifest_path), "--out", str(tmp_path / "gate"), "--min-accuracy", "105.0"]
-        )
-        == 1
-    )
