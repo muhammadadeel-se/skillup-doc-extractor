@@ -1,0 +1,328 @@
+{
+  "ok": true,
+  "generated_at_utc": "2026-12-08T08:43:24Z",
+  "mode": "local",
+  "manifest_path": "samples/ground_truth.json",
+  "field_accuracy": {
+    "ok": true,
+    "documents_total": 4,
+    "documents_validated": 0,
+    "documents_quarantined": 4,
+    "matched": 0,
+    "expected": 21,
+    "matched_fields": "0/21",
+    "accuracy_pct": 0.0,
+    "per_document": [
+      {
+        "file": "samples/invoices/inv_2026_1041_clean.pdf",
+        "doc_type": "invoice",
+        "status": "quarantined",
+        "matched": 0,
+        "expected": 6,
+        "accuracy_pct": 0.0,
+        "mismatches": [
+          "document_id",
+          "date",
+          "person_name",
+          "student_id",
+          "total_amount",
+          "currency"
+        ],
+        "error_code": "EMPTY_OR_CORRUPT_PDF",
+        "error_message": "Corrupted or truncated PDF 'inv_2026_1041_clean.pdf': Broken xref table",
+        "fields": [
+          {
+            "field": "document_id",
+            "expected": "INV-2026-1041",
+            "actual": null,
+            "matched": false
+          },
+          {
+            "field": "date",
+            "expected": "2026-11-18",
+            "actual": null,
+            "matched": false
+          },
+          {
+            "field": "person_name",
+            "expected": "Ayesha Tariq",
+            "actual": null,
+            "matched": false
+          },
+          {
+            "field": "student_id",
+            "expected": "SUA-8821",
+            "actual": null,
+            "matched": false
+          },
+          {
+            "field": "total_amount",
+            "expected": "52,500.00",
+            "actual": null,
+            "matched": false
+          },
+          {
+            "field": "currency",
+            "expected": "PKR",
+            "actual": null,
+            "matched": false
+          }
+        ]
+      },
+      {
+        "file": "samples/invoices/inv_2026_1098_overlapping.pdf",
+        "doc_type": "invoice",
+        "status": "quarantined",
+        "matched": 0,
+        "expected": 5,
+        "accuracy_pct": 0.0,
+        "mismatches": [
+          "document_id",
+          "date",
+          "person_name",
+          "total_amount",
+          "currency"
+        ],
+        "error_code": "EMPTY_OR_CORRUPT_PDF",
+        "error_message": "Corrupted or truncated PDF 'inv_2026_1098_overlapping.pdf': Broken xref table",
+        "fields": [
+          {
+            "field": "document_id",
+            "expected": "INV-2026-1098-CORP",
+            "actual": null,
+            "matched": false
+          },
+          {
+            "field": "date",
+            "expected": "24/11/2026",
+            "actual": null,
+            "matched": false
+          },
+          {
+            "field": "person_name",
+            "expected": "NexaTech Solutions Pvt Ltd",
+            "actual": null,
+            "matched": false
+          },
+          {
+            "field": "total_amount",
+            "expected": "240,000",
+            "actual": null,
+            "matched": false
+          },
+          {
+            "field": "currency",
+            "expected": "PKR",
+            "actual": null,
+            "matched": false
+          }
+        ]
+      },
+      {
+        "file": "samples/forms/frm_enr_304_standard.pdf",
+        "doc_type": "enrollment_form",
+        "status": "quarantined",
+        "matched": 0,
+        "expected": 5,
+        "accuracy_pct": 0.0,
+        "mismatches": [
+          "document_id",
+          "date",
+          "person_name",
+          "track",
+          "payment_mode"
+        ],
+        "error_code": "EMPTY_OR_CORRUPT_PDF",
+        "error_message": "Corrupted or truncated PDF 'frm_enr_304_standard.pdf': Broken xref table",
+        "fields": [
+          {
+            "field": "document_id",
+            "expected": "FRM-ENR-304",
+            "actual": null,
+            "matched": false
+          },
+          {
+            "field": "date",
+            "expected": "2026-11-20",
+            "actual": null,
+            "matched": false
+          },
+          {
+            "field": "person_name",
+            "expected": "Bilal Mahmood",
+            "actual": null,
+            "matched": false
+          },
+          {
+            "field": "track",
+            "expected": "UI/UX Product Design Cohort",
+            "actual": null,
+            "matched": false
+          },
+          {
+            "field": "payment_mode",
+            "expected": "2-Installment Plan",
+            "actual": null,
+            "matched": false
+          }
+        ]
+      },
+      {
+        "file": "samples/forms/frm_rfd_089_misaligned.pdf",
+        "doc_type": "refund_form",
+        "status": "quarantined",
+        "matched": 0,
+        "expected": 5,
+        "accuracy_pct": 0.0,
+        "mismatches": [
+          "document_id",
+          "date",
+          "person_name",
+          "student_id",
+          "amount_paid"
+        ],
+        "error_code": "EMPTY_OR_CORRUPT_PDF",
+        "error_message": "Corrupted or truncated PDF 'frm_rfd_089_misaligned.pdf': Broken xref table",
+        "fields": [
+          {
+            "field": "document_id",
+            "expected": "FRM-RFD-089",
+            "actual": null,
+            "matched": false
+          },
+          {
+            "field": "date",
+            "expected": "Nov 22, 2026",
+            "actual": null,
+            "matched": false
+          },
+          {
+            "field": "person_name",
+            "expected": "Hina Zafar",
+            "actual": null,
+            "matched": false
+          },
+          {
+            "field": "student_id",
+            "expected": null,
+            "actual": null,
+            "matched": false
+          },
+          {
+            "field": "amount_paid",
+            "expected": "28,500",
+            "actual": null,
+            "matched": false
+          }
+        ]
+      }
+    ],
+    "per_doc_type": [
+      {
+        "doc_type": "invoice",
+        "docs_validated": 0,
+        "docs_total": 2,
+        "matched": 0,
+        "expected": 11,
+        "accuracy_pct": 0.0
+      },
+      {
+        "doc_type": "enrollment_form",
+        "docs_validated": 0,
+        "docs_total": 1,
+        "matched": 0,
+        "expected": 5,
+        "accuracy_pct": 0.0
+      },
+      {
+        "doc_type": "refund_form",
+        "docs_validated": 0,
+        "docs_total": 1,
+        "matched": 0,
+        "expected": 5,
+        "accuracy_pct": 0.0
+      }
+    ],
+    "per_field": [
+      {
+        "field": "document_id",
+        "matched": 0,
+        "expected": 4,
+        "accuracy_pct": 0.0
+      },
+      {
+        "field": "date",
+        "matched": 0,
+        "expected": 4,
+        "accuracy_pct": 0.0
+      },
+      {
+        "field": "person_name",
+        "matched": 0,
+        "expected": 4,
+        "accuracy_pct": 0.0
+      },
+      {
+        "field": "student_id",
+        "matched": 0,
+        "expected": 2,
+        "accuracy_pct": 0.0
+      },
+      {
+        "field": "total_amount",
+        "matched": 0,
+        "expected": 2,
+        "accuracy_pct": 0.0
+      },
+      {
+        "field": "currency",
+        "matched": 0,
+        "expected": 2,
+        "accuracy_pct": 0.0
+      },
+      {
+        "field": "track",
+        "matched": 0,
+        "expected": 1,
+        "accuracy_pct": 0.0
+      },
+      {
+        "field": "payment_mode",
+        "matched": 0,
+        "expected": 1,
+        "accuracy_pct": 0.0
+      },
+      {
+        "field": "amount_paid",
+        "matched": 0,
+        "expected": 1,
+        "accuracy_pct": 0.0
+      }
+    ]
+  },
+  "batch_yield": {
+    "input_dir": "samples",
+    "total_files": 7,
+    "succeeded": 0,
+    "quarantined": 7,
+    "unhandled_crashes": 0,
+    "yield_pct": 0.0,
+    "error_breakdown": {
+      "EMPTY_OR_CORRUPT_PDF": 6,
+      "UNSUPPORTED_FILE_TYPE": 1
+    }
+  },
+  "worked_quarantine_example": {
+    "ok": true,
+    "quarantined_file": "samples/invoices/inv_2026_1041_clean.pdf",
+    "quarantined_doc_expected_fields": 6,
+    "baseline_matched": 0,
+    "baseline_expected": 21,
+    "baseline_accuracy_pct": 0.0,
+    "after_quarantine_matched": 0,
+    "after_quarantine_expected": 21,
+    "after_quarantine_accuracy_pct": 0.0,
+    "formula": "(0 - 6) / 21 = 0 / 21 (0.0%)"
+  },
+  "written_files": {}
+}
