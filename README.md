@@ -116,6 +116,8 @@ End-to-end, fault-tolerant document processing pipeline for SkillUp Academy invo
 | Error-Handling Failure Suites | `7 / 7` failure scenarios | Covers empty paths, missing files, corrupt PDFs, business violations, 401/quota fail-fast, transient retries, and immediate propagation of programming bugs |
 
 ### Task 5 — Extraction Accuracy, Holdout & Operational Yield Report (`python accuracy_report.py` & `pytest`)
+> **How to read the three numbers:** **`100.0%` (`21 / 21`)** answers *"did we break a known template?"*, **`80.0%` (`4 / 5`)** answers *"how does it do on a layout it has not seen?"*, and **`57.1%` (`4 / 7`)** answers *"how much of the batch survived?"* (the quarantine working as intended, not a failure).
+
 | Metric | Audience | Measured Result | Notes |
 |---|---|---|---|
 | Known-Template Field Accuracy | Regression Gate (ML / Engineering) | `21 / 21` (`100.0%`) | Exact field matches across all `4` known SkillUp academy templates (`document_id`, `date`, `person_name`, `student_id`, `total_amount`, `currency`, `track`, `payment_mode`) |
