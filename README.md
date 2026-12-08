@@ -1,6 +1,6 @@
 # SkillUp Academy — Invoice & Form Data Foundation, Extraction, Validation, Error Handling & Accuracy Report
 
-End-to-end, fault-tolerant document processing pipeline for SkillUp Academy invoices, enrollment forms, and deferral/refund requests—combining safe PDF ingestion, strict JSON-schema extraction, deterministic business rule validation, dead-letter quarantine error handling, and two-metric extraction accuracy & operational yield reporting.
+End-to-end, fault-tolerant document processing pipeline for SkillUp Academy invoices, enrollment forms, and deferral/refund requests—combining safe PDF ingestion, strict JSON-schema extraction, deterministic business rule validation, dead-letter quarantine error handling, and separated regression, holdout, and operational yield reporting.
 
 ## Quickstart & Verification
 
@@ -9,7 +9,7 @@ End-to-end, fault-tolerant document processing pipeline for SkillUp Academy invo
    pip install -r requirements.txt
    ```
 
-2. **Generate SkillUp Academy sample documents & edge cases (Task 1):**
+2. **Generate SkillUp Academy sample documents, edge cases & unseen holdout (Task 1 & Task 5):**
    ```bash
    python generate_samples.py
    python inspect_samples.py
@@ -59,12 +59,12 @@ End-to-end, fault-tolerant document processing pipeline for SkillUp Academy invo
    python error_handler.py samples/edge_cases/corrupted_form.pdf
    ```
 
-7. **Generate & check the SkillUp Academy Accuracy & Operational Yield Report (Task 5):**
+7. **Generate & check the SkillUp Academy Accuracy, Holdout & Operational Yield Report (Task 5):**
    ```bash
-   # Generate reports/accuracy_report.json and reports/accuracy_report.md and print the summary
+   # Generate reports/accuracy_report.json and reports/accuracy_report.md and print all three separated metrics
    python accuracy_report.py --mode local
 
-   # Enforce a minimum Ground-Truth Field Accuracy regression gate (exits non-zero if below threshold)
+   # Enforce a minimum Known-Template Field Accuracy regression gate (exits non-zero if below threshold)
    python accuracy_report.py --mode local --min-accuracy 95.0
    ```
 
@@ -73,13 +73,14 @@ End-to-end, fault-tolerant document processing pipeline for SkillUp Academy invo
    pytest -q
    ```
 
-## Sample Dataset Coverage
+## Sample & Holdout Dataset Coverage
 
 * `samples/invoices/inv_2026_1041_clean.pdf` — Clean baseline tuition invoice (ISO `YYYY-MM-DD` date, itemized cohort and sandbox fees, 5% tax, PKR 52,500.00).
 * `samples/invoices/inv_2026_1098_overlapping.pdf` — Corporate bulk-seat invoice with tight multi-column spacing and `DD/MM/YYYY` date (`24/11/2026`).
 * `samples/forms/frm_enr_304_standard.pdf` — Student enrollment form with `[X]` / `[ ]` payment-plan checkboxes.
 * `samples/forms/frm_rfd_089_misaligned.pdf` — Course deferral/refund form with shifted field coordinates, written date (`Nov 22, 2026`), and blank optional `Student ID`.
 * `samples/edge_cases/` — Contains `empty_invoice.pdf`, `corrupted_form.pdf`, and `notes.txt` to verify non-crashing error handling and dead-letter quarantine.
+* `holdout/inv_2026_1142_corporate_holdout.pdf` — **Unseen Holdout Benchmark:** Tests an unseen corporate invoice layout containing parenthesized legal suffixes (`Client: TechVista Solutions (Pvt.) Ltd.`) that the extractor was never tuned for; `person_name` falls back to `Unknown` (`4 / 5 = 80.0%`) while invoice ID, date, amount, and currency succeed, exercising live field-level mismatch reporting separately from the known-template regression baseline.
 
 ## Measured Results
 
@@ -114,13 +115,14 @@ End-to-end, fault-tolerant document processing pipeline for SkillUp Academy invo
 | Broken Inputs Quarantined | `3 / 3` (`EMPTY_OR_CORRUPT_PDF`: 2, `UNSUPPORTED_FILE_TYPE`: 1) | Logged to `quarantine_report.json` with stage, code, and recovery action |
 | Error-Handling Failure Suites | `7 / 7` failure scenarios | Covers empty paths, missing files, corrupt PDFs, business violations, 401/quota fail-fast, transient retries, and immediate propagation of programming bugs |
 
-### Task 5 — Extraction Accuracy & Operational Yield Report (`python accuracy_report.py` & `pytest`)
+### Task 5 — Extraction Accuracy, Holdout & Operational Yield Report (`python accuracy_report.py` & `pytest`)
 | Metric | Audience | Measured Result | Notes |
 |---|---|---|---|
-| Ground-Truth Field Accuracy | Extraction Quality (ML / Product) | `21 / 21` (`100.0%`) | Exact field matches across all `4` ground-truth academy documents (`document_id`, `date`, `person_name`, `student_id`, `total_amount`, `currency`, `track`, `payment_mode`) |
+| Known-Template Field Accuracy | Regression Gate (ML / Engineering) | `21 / 21` (`100.0%`) | Exact field matches across all `4` known SkillUp academy templates (`document_id`, `date`, `person_name`, `student_id`, `total_amount`, `currency`, `track`, `payment_mode`) |
+| Unseen Holdout Field Accuracy | Generalization Benchmark (ML / Product) | `4 / 5` (`80.0%`) | Unseen corporate invoice layout (`holdout/inv_2026_1142_corporate_holdout.pdf`, `Client: TechVista Solutions (Pvt.) Ltd.`); `person_name` falls back to `Unknown` while invoice ID, date, amount, and currency match |
 | Operational Batch Yield | Operations Health (Finance / Ops) | `4 / 7` (`57.1%`) | Reported separately from extraction accuracy (`4` clean records vs. `3` quarantined edge files, `0` crashes) |
 | Quarantined Ground-Truth Worked Example | Audit / Regression Integrity | `(21 - 6) / 21 = 15 / 21` (`71.4%`) | Code-computed example (`compute_quarantine_worked_example`): if `samples/invoices/inv_2026_1041_clean.pdf` (`6` fields) is quarantined, its `6` fields stay in the `21`-field denominator and score `0` |
-| Report Artifacts & Failure Suites | Client / CI Readiness | `reports/accuracy_report.{json,md}` + `5 / 5` failure checks | Covers quarantined ground-truth denominator retention, `None`/empty paths, missing manifest, corrupt JSON, and `--min-accuracy` gate |
+| Report Artifacts & Failure Suites | Client / CI Readiness | `reports/accuracy_report.{json,md}` + `5 / 5` failure checks | Covers PDF-text-verified holdout mismatch, quarantined ground-truth denominator retention, `None`/empty paths, missing/corrupt manifest, and `--min-accuracy` gate |
 
 ## Engineering Decisions & Trade-Offs
 
@@ -143,4 +145,6 @@ End-to-end, fault-tolerant document processing pipeline for SkillUp Academy invo
 * **Decision 9 (Task 4) — Merging 0-byte empty PDFs and `PdfReadError` corrupted/truncated PDFs under `EMPTY_OR_CORRUPT_PDF`:** Both 0-byte uploads (`empty_invoice.pdf`, caught by the pre-parser size guard) and structurally damaged or truncated PDFs (`corrupted_form.pdf`, caught by `pypdf`'s `PdfReadError`) are mapped to the single quarantine code `EMPTY_OR_CORRUPT_PDF`.
   * **Trade-Off:** Merging two distinct ingestion failure mechanisms into one error code sacrifices granular telemetry in `error_breakdown` (ops cannot distinguish an interrupted 0-byte upload from a malformed LMS export without reading `error_message`). In return, finance and operations staff receive one unified quarantine bucket with a single, identical remediation step ("re-export or re-download the PDF from the billing/LMS portal") instead of maintaining duplicate recovery workflows.
 * **Decision 10 (Task 5) — Separating Ground-Truth Field Accuracy from Operational Batch Yield and scoring quarantined ground-truth documents as `0` in the denominator (`accuracy_report.py`):** Kept extraction quality (`21 / 21 = 100.0%` across `ground_truth.json`) strictly separate from operational batch throughput (`4 / 7 = 57.1%` across the mixed `samples/` directory), while retaining quarantined ground-truth documents in the field-accuracy denominator with `0` matched fields (verified via `compute_quarantine_worked_example`: `(21 - 6) / 21 = 15 / 21 = 71.4%`).
-  * **Trade-Off:** Reporting two headline metrics and penalizing quarantined ground-truth documents in the denominator produces lower, more conservative accuracy figures whenever a pipeline regression causes valid documents to fail validation, and requires maintaining two report sections instead of one blended percentage. In return, it eliminates survivorship bias (where broken documents silently vanish from the denominator to inflate accuracy) and gives ML engineers and finance/ops teams exact, unmixed signals for their respective decisions.
+  * **Trade-Off:** Reporting separate metrics and penalizing quarantined ground-truth documents in the denominator produces lower, more conservative accuracy figures whenever a pipeline regression causes valid documents to fail validation, and requires maintaining separate report sections instead of one blended percentage. In return, it eliminates survivorship bias (where broken documents silently vanish from the denominator to inflate accuracy) and gives ML engineers and finance/ops teams exact, unmixed signals for their respective decisions.
+* **Decision 11 (Task 5) — Reporting the Unseen Holdout Set (`4 / 5 = 80.0%`) separately from the Known-Template Regression Baseline (`21 / 21 = 100.0%`):** Evaluated `holdout/inv_2026_1142_corporate_holdout.pdf` (an unseen Pakistani corporate invoice layout with parenthesized `Client: TechVista Solutions (Pvt.) Ltd.`) in its own holdout benchmark table rather than folding it into `samples/ground_truth.json` as a blended `25 / 26 (96.2%)`.
+  * **Trade-Off:** Produces two field-accuracy numbers instead of one single headline percentage, requiring readers to check both the regression gate and the generalization benchmark. In return, a regression on an existing SkillUp template cannot hide inside a blended average, and the holdout explicitly surfaces real generalization gaps (`person_name` falling back to `Unknown` on parenthesized company names) without weakening the `100%` CI regression threshold.

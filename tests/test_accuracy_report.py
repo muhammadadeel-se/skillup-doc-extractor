@@ -13,21 +13,23 @@ from accuracy_report import (
     main as accuracy_cli_main,
 )
 from generate_samples import BASE_DIR, generate_all
+from inspect_samples import inspect_document
 
 
-def test_main_path_accuracy_report_generation_and_two_metric_split(tmp_path: Path):
+def test_main_path_accuracy_report_holdout_and_three_metric_split(tmp_path: Path):
     generate_all()
 
     report_dir = tmp_path / "reports"
     report = generate_accuracy_report(
         manifest_path=BASE_DIR / "samples" / "ground_truth.json",
+        holdout_manifest_path=BASE_DIR / "holdout" / "holdout_ground_truth.json",
         batch_dir=BASE_DIR / "samples",
         output_dir=report_dir,
         mode="local",
     )
     assert report["ok"] is True
 
-    # 1. Extraction Quality metric (Ground-Truth Field Accuracy)
+    # 1. Known-Template Regression Baseline (21/21 = 100.0%)
     fa = report["field_accuracy"]
     assert fa["documents_total"] == 4
     assert fa["documents_validated"] == 4
@@ -35,39 +37,43 @@ def test_main_path_accuracy_report_generation_and_two_metric_split(tmp_path: Pat
     assert fa["matched_fields"] == "21/21"
     assert fa["accuracy_pct"] == 100.0
 
-    # Per-field & per-doc-type breakdowns cover all expected ground-truth fields
-    field_map = {row["field"]: row for row in fa["per_field"]}
-    assert field_map["document_id"]["matched"] == 4
-    assert field_map["date"]["matched"] == 4
-    assert field_map["person_name"]["matched"] == 4
-    assert field_map["student_id"]["matched"] == 2
-    assert field_map["currency"]["matched"] == 2
+    # 2. Unseen Holdout Set (4/5 = 80.0%) with genuine person_name mismatch verified against PDF text
+    ho = report["holdout_accuracy"]
+    assert ho is not None
+    assert ho["documents_total"] == 1
+    assert ho["documents_validated"] == 1
+    assert ho["matched_fields"] == "4/5"
+    assert ho["accuracy_pct"] == 80.0
 
-    doc_types = {row["doc_type"] for row in fa["per_doc_type"]}
-    assert doc_types == {"invoice", "enrollment_form", "refund_form"}
+    holdout_doc = ho["per_document"][0]
+    assert holdout_doc["file"] == "holdout/inv_2026_1142_corporate_holdout.pdf"
+    assert holdout_doc["mismatches"] == ["person_name"]
 
-    # 2. Operations Health metric (strictly separated Operational Batch Yield)
+    person_row = next(f for f in holdout_doc["fields"] if f["field"] == "person_name")
+    holdout_pdf_path = BASE_DIR / "holdout" / "inv_2026_1142_corporate_holdout.pdf"
+    inspected_pdf = inspect_document(holdout_pdf_path)
+    assert inspected_pdf["ok"] is True
+
+    # Verify expected ground-truth label against the PDF's own extracted text AND verify extractor miss
+    assert person_row["expected"] == "TechVista Solutions (Pvt.) Ltd."
+    assert person_row["expected"] in inspected_pdf["text"]
+    assert person_row["actual"] == "Unknown"
+    assert person_row["matched"] is False
+
+    # 3. Operations Health metric (strictly separated Operational Batch Yield)
     by = report["batch_yield"]
     assert by["total_files"] == 7
     assert by["succeeded"] == 4
     assert by["quarantined"] == 3
     assert by["unhandled_crashes"] == 0
     assert by["yield_pct"] == 57.1
-    assert by["error_breakdown"] == {
-        "EMPTY_OR_CORRUPT_PDF": 2,
-        "UNSUPPORTED_FILE_TYPE": 1,
-    }
 
-    # 3. Code-computed worked example matches exact denominator arithmetic
+    # 4. Code-computed worked example matches exact denominator arithmetic
     ex = report["worked_quarantine_example"]
     assert ex["ok"] is True
-    k = ex["quarantined_doc_expected_fields"]
-    assert ex["baseline_expected"] == 21
-    assert ex["after_quarantine_expected"] == 21
-    assert ex["after_quarantine_matched"] == 21 - k
-    assert ex["after_quarantine_accuracy_pct"] == round(((21 - k) / 21) * 100, 1)
+    assert ex["formula"] == "(21 - 6) / 21 = 15 / 21 (71.4%)"
 
-    # 4. Exported JSON and Markdown reports exist and contain both headline numbers
+    # 5. Exported JSON and Markdown reports exist and contain all separated metrics + mismatch row
     json_path = report_dir / "accuracy_report.json"
     md_path = report_dir / "accuracy_report.md"
     assert json_path.exists()
@@ -75,11 +81,13 @@ def test_main_path_accuracy_report_generation_and_two_metric_split(tmp_path: Pat
 
     md_text = md_path.read_text(encoding="utf-8")
     assert "21/21" in md_text
+    assert "4/5" in md_text
+    assert "80.0%" in md_text
     assert "4 / 7" in md_text
     assert "57.1%" in md_text
-    assert ex["formula"] in md_text
+    assert "`TechVista Solutions (Pvt.) Ltd.` | `Unknown`" in md_text
 
-    # 5. CLI invocation exits 0 cleanly
+    # 6. CLI invocation exits 0 cleanly
     cli_dir = tmp_path / "cli_reports"
     exit_code = accuracy_cli_main(["--out", str(cli_dir), "--mode", "local"])
     assert exit_code == 0

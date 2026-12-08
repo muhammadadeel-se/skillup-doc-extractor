@@ -1,0 +1,12 @@
+[
+  {
+    "file": "holdout/inv_2026_1142_corporate_holdout.pdf",
+    "expected": {
+      "invoice_number": "INV-2026-1142",
+      "date": "2026-12-04",
+      "person_name": "TechVista Solutions (Pvt.) Ltd.",
+      "total_amount": "63,000.00",
+      "currency": "PKR"
+    }
+  }
+]
