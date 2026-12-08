@@ -1,18 +1,18 @@
 {
   "ok": true,
-  "generated_at_utc": "2026-12-08T10:02:04Z",
+  "generated_at_utc": "2026-12-08T10:21:47Z",
   "mode": "local",
   "manifest_path": "samples/ground_truth.json",
   "holdout_manifest_path": "holdout/holdout_ground_truth.json",
   "field_accuracy": {
     "ok": true,
     "documents_total": 4,
-    "documents_validated": 3,
-    "documents_quarantined": 1,
-    "matched": 17,
+    "documents_validated": 4,
+    "documents_quarantined": 0,
+    "matched": 21,
     "expected": 21,
-    "matched_fields": "17/21",
-    "accuracy_pct": 81.0,
+    "matched_fields": "21/21",
+    "accuracy_pct": 100.0,
     "per_document": [
       {
         "file": "samples/invoices/inv_2026_1041_clean.pdf",
@@ -45,8 +45,8 @@
           },
           {
             "field": "student_id",
-            "expected": "SUA-4821",
-            "actual": "SUA-4821",
+            "expected": "SUA-8821",
+            "actual": "SUA-8821",
             "matched": true
           },
           {
@@ -76,8 +76,8 @@
         "fields": [
           {
             "field": "document_id",
-            "expected": "INV-2026-1098",
-            "actual": "INV-2026-1098",
+            "expected": "INV-2026-1098-CORP",
+            "actual": "INV-2026-1098-CORP",
             "matched": true
           },
           {
@@ -88,14 +88,14 @@
           },
           {
             "field": "person_name",
-            "expected": "Beaconhouse Digital Training",
-            "actual": "Beaconhouse Digital Training",
+            "expected": "NexaTech Solutions Pvt Ltd",
+            "actual": "NexaTech Solutions Pvt Ltd",
             "matched": true
           },
           {
             "field": "total_amount",
-            "expected": 150000.0,
-            "actual": 150000.0,
+            "expected": 240000.0,
+            "actual": 240000.0,
             "matched": true
           },
           {
@@ -110,8 +110,8 @@
         "file": "samples/forms/frm_enr_304_standard.pdf",
         "doc_type": "enrollment_form",
         "status": "validated",
-        "matched": 6,
-        "expected": 6,
+        "matched": 5,
+        "expected": 5,
         "accuracy_pct": 100.0,
         "mismatches": [],
         "error_code": null,
@@ -136,21 +136,15 @@
             "matched": true
           },
           {
-            "field": "student_id",
-            "expected": "SUA-5190",
-            "actual": "SUA-5190",
-            "matched": true
-          },
-          {
             "field": "track",
-            "expected": "Applied Generative AI & RAG",
-            "actual": "Applied Generative AI & RAG",
+            "expected": "UI/UX Product Design Cohort",
+            "actual": "UI/UX Product Design Cohort",
             "matched": true
           },
           {
             "field": "payment_mode",
-            "expected": "Monthly Installment Plan",
-            "actual": "Monthly Installment Plan",
+            "expected": "2-Installment Plan",
+            "actual": "2-Installment Plan",
             "matched": true
           }
         ]
@@ -158,42 +152,43 @@
       {
         "file": "samples/forms/frm_rfd_089_misaligned.pdf",
         "doc_type": "refund_form",
-        "status": "quarantined",
-        "matched": 0,
-        "expected": 4,
-        "accuracy_pct": 0.0,
-        "mismatches": [
-          "document_id",
-          "date",
-          "person_name",
-          "track"
-        ],
-        "error_code": "BUSINESS_RULE_VIOLATION",
-        "error_message": "Document failed 1 business rule(s): payment_mode_or_status (form_requires_option): 'refund_form' must specify a selected payment mode or deferral/refund option.",
+        "status": "validated",
+        "matched": 5,
+        "expected": 5,
+        "accuracy_pct": 100.0,
+        "mismatches": [],
+        "error_code": null,
+        "error_message": null,
         "fields": [
           {
             "field": "document_id",
             "expected": "FRM-RFD-089",
-            "actual": null,
-            "matched": false
+            "actual": "FRM-RFD-089",
+            "matched": true
           },
           {
             "field": "date",
             "expected": "Nov 22, 2026",
-            "actual": null,
-            "matched": false
+            "actual": "Nov 22, 2026 -> 2026-11-22",
+            "matched": true
           },
           {
             "field": "person_name",
             "expected": "Hina Zafar",
-            "actual": null,
-            "matched": false
+            "actual": "Hina Zafar",
+            "matched": true
           },
           {
-            "field": "track",
-            "expected": "Backend API Engineering with Python",
+            "field": "student_id",
+            "expected": null,
             "actual": null,
-            "matched": false
+            "matched": true
+          },
+          {
+            "field": "amount_paid",
+            "expected": 28500.0,
+            "actual": 28500.0,
+            "matched": true
           }
         ]
       }
@@ -211,37 +206,37 @@
         "doc_type": "enrollment_form",
         "docs_validated": 1,
         "docs_total": 1,
-        "matched": 6,
-        "expected": 6,
+        "matched": 5,
+        "expected": 5,
         "accuracy_pct": 100.0
       },
       {
         "doc_type": "refund_form",
-        "docs_validated": 0,
+        "docs_validated": 1,
         "docs_total": 1,
-        "matched": 0,
-        "expected": 4,
-        "accuracy_pct": 0.0
+        "matched": 5,
+        "expected": 5,
+        "accuracy_pct": 100.0
       }
     ],
     "per_field": [
       {
         "field": "document_id",
-        "matched": 3,
+        "matched": 4,
         "expected": 4,
-        "accuracy_pct": 75.0
+        "accuracy_pct": 100.0
       },
       {
         "field": "date",
-        "matched": 3,
+        "matched": 4,
         "expected": 4,
-        "accuracy_pct": 75.0
+        "accuracy_pct": 100.0
       },
       {
         "field": "person_name",
-        "matched": 3,
+        "matched": 4,
         "expected": 4,
-        "accuracy_pct": 75.0
+        "accuracy_pct": 100.0
       },
       {
         "field": "student_id",
@@ -264,11 +259,17 @@
       {
         "field": "track",
         "matched": 1,
-        "expected": 2,
-        "accuracy_pct": 50.0
+        "expected": 1,
+        "accuracy_pct": 100.0
       },
       {
         "field": "payment_mode",
+        "matched": 1,
+        "expected": 1,
+        "accuracy_pct": 100.0
+      },
+      {
+        "field": "amount_paid",
         "matched": 1,
         "expected": 1,
         "accuracy_pct": 100.0
@@ -377,12 +378,11 @@
   "batch_yield": {
     "input_dir": "samples",
     "total_files": 7,
-    "succeeded": 3,
-    "quarantined": 4,
+    "succeeded": 4,
+    "quarantined": 3,
     "unhandled_crashes": 0,
-    "yield_pct": 42.9,
+    "yield_pct": 57.1,
     "error_breakdown": {
-      "BUSINESS_RULE_VIOLATION": 1,
       "EMPTY_OR_CORRUPT_PDF": 2,
       "UNSUPPORTED_FILE_TYPE": 1
     }
@@ -391,13 +391,13 @@
     "ok": true,
     "quarantined_file": "samples/invoices/inv_2026_1041_clean.pdf",
     "quarantined_doc_expected_fields": 6,
-    "baseline_matched": 17,
+    "baseline_matched": 21,
     "baseline_expected": 21,
-    "baseline_accuracy_pct": 81.0,
-    "after_quarantine_matched": 11,
+    "baseline_accuracy_pct": 100.0,
+    "after_quarantine_matched": 15,
     "after_quarantine_expected": 21,
-    "after_quarantine_accuracy_pct": 52.4,
-    "formula": "(17 - 6) / 21 = 11 / 21 (52.4%)"
+    "after_quarantine_accuracy_pct": 71.4,
+    "formula": "(21 - 6) / 21 = 15 / 21 (71.4%)"
   },
   "written_files": {}
 }
