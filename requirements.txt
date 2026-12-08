@@ -1,5 +1,7 @@
-reportlab>=4.2.0
-pypdf>=5.0.0
+reportlab>=4.0.0
+pypdf>=4.0.0
+pydantic>=2.6.0
+openai>=1.30.0
 pytest>=8.0.0
-pydantic>=2.7.0
-openai>=1.50.0
+flask>=3.0.0
+gunicorn>=22.0.0
