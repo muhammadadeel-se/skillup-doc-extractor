@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "generated_at_utc": "2026-12-08T09:47:45Z",
+  "generated_at_utc": "2026-12-08T10:02:04Z",
   "mode": "local",
   "manifest_path": "samples/ground_truth.json",
   "holdout_manifest_path": "holdout/holdout_ground_truth.json",

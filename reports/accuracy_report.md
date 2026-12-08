@@ -1,6 +1,6 @@
 # SkillUp Academy — Extraction Accuracy, Holdout & Operational Yield Report
 
-- **Generated (UTC):** `2026-12-08T09:47:45Z`
+- **Generated (UTC):** `2026-12-08T10:02:04Z`
 - **Extraction Mode:** `local`
 - **Regression Baseline Manifest:** `samples/ground_truth.json`
 - **Unseen Holdout Manifest:** `holdout/holdout_ground_truth.json`

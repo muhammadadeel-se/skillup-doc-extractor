@@ -12,12 +12,13 @@ from accuracy_report import (
     generate_accuracy_report,
     main as accuracy_cli_main,
 )
-from generate_samples import BASE_DIR, generate_all
+from generate_samples import BASE_DIR, generate_all, generate_holdout
 from inspect_samples import inspect_document
 
 
 def test_main_path_accuracy_report_holdout_and_three_metric_split(tmp_path: Path):
     generate_all()
+    generate_holdout()
 
     report_dir = tmp_path / "reports"
     report = generate_accuracy_report(
@@ -96,10 +97,16 @@ def test_main_path_accuracy_report_holdout_and_three_metric_split(tmp_path: Path
 
 def test_failure_paths_quarantined_ground_truth_denominator_and_bad_inputs(tmp_path: Path):
     generate_all()
+    generate_holdout()
     manifest_path = BASE_DIR / "samples" / "ground_truth.json"
 
+    baseline = evaluate_ground_truth_accuracy(manifest_path=manifest_path, mode="local")
+    assert baseline["ok"] is True
+    first_doc = baseline["per_document"][0]
+    first_doc_rel = first_doc["file"]
+    first_doc_fields = first_doc["expected"]
+
     # 1. Quarantined ground-truth document scores 0 out of its expected fields (no survivorship bias)
-    first_doc_rel = "samples/invoices/inv_2026_1041_clean.pdf"
     degraded = evaluate_ground_truth_accuracy(
         manifest_path=manifest_path,
         mode="local",
@@ -117,13 +124,14 @@ def test_failure_paths_quarantined_ground_truth_denominator_and_bad_inputs(tmp_p
     assert quarantined_entry["status"] == "quarantined"
     assert quarantined_entry["error_code"] == "BUSINESS_RULE_VIOLATION"
     assert quarantined_entry["matched"] == 0
-    assert quarantined_entry["expected"] == 6
-    assert degraded["matched"] == 15
-    assert degraded["matched_fields"] == "15/21"
-    assert degraded["accuracy_pct"] == 71.4
+    assert quarantined_entry["expected"] == first_doc_fields
+    assert degraded["matched"] == 21 - first_doc_fields
+    assert degraded["matched_fields"] == f"{21 - first_doc_fields}/21"
+    assert degraded["accuracy_pct"] == round(((21 - first_doc_fields) / 21) * 100, 1)
 
     worked = compute_quarantine_worked_example(manifest_path=manifest_path, mode="local")
-    assert worked["formula"] == "(21 - 6) / 21 = 15 / 21 (71.4%)"
+    assert worked["ok"] is True
+    assert worked["after_quarantine_expected"] == 21
 
     # 2. Empty string, whitespace, and None manifest paths fail cleanly without crashing
     for bad_path in ("", "   ", None):

@@ -111,6 +111,12 @@ def _load_manifest(manifest_path: str | Path | None) -> tuple[bool, list[dict] |
     except (OSError, json.JSONDecodeError) as exc:
         return False, f"Failed to parse ground-truth manifest '{path}': {type(exc).__name__}: {exc}"
 
+    if isinstance(payload, dict):
+        for key in ("documents", "samples", "items", "entries"):
+            if isinstance(payload.get(key), list):
+                payload = payload[key]
+                break
+
     if not isinstance(payload, list) or len(payload) == 0:
         return False, f"Ground-truth manifest '{path}' must be a non-empty JSON list."
 
