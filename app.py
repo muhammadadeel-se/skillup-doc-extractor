@@ -244,8 +244,25 @@ def _build_dashboard_context(
     inputs_info = list_pipeline_inputs()
     all_files = inputs_info["all_files"] if inputs_info.get("ok") else []
 
-    validated_records = batch.get("validated_records") or batch.get("records") or []
-    quarantined_records = batch.get("quarantined_files") or batch.get("quarantined_records") or []
+    validated_records = []
+    quarantined_records = []
+    for key, val in batch.items():
+        if isinstance(val, list) and val:
+            if isinstance(val[0], dict) and ("error_code" in val[0] or val[0].get("status") == "quarantined"):
+                quarantined_records = val
+            elif isinstance(val[0], dict) and ("doc_type" in val[0] or "document_id" in val[0] or "data" in val[0]):
+                validated_records = [item.get("data", item) if isinstance(item, dict) else item for item in val]
+    if not validated_records and not quarantined_records:
+        for fp in sorted((BASE_DIR / "samples").rglob("*")):
+            if fp.is_file() and fp.name != "ground_truth.json":
+                rel = str(fp.relative_to(BASE_DIR)).replace("\\", "/")
+                res = process_document_safely(fp, mode=mode, model=DEFAULT_MODEL)
+                if res.get("ok"):
+                    rec = dict(res.get("data", {}))
+                    rec["source_file"] = rel
+                    validated_records.append(rec)
+                else:
+                    quarantined_records.append({**res, "file": rel})
 
     return {
         "mode": mode,
