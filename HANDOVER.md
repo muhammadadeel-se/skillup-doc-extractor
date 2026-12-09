@@ -1,4 +1,22 @@
-# SkillUp Academy — Client Handover & Architecture Summary
+﻿# Short Handover Note: What Was Done, What Was Left Out, and Next Steps
+
+## 1. What Was Done
+* **Unified End-to-End Pipeline (pp.py, Procfile, untime.txt):** Connected safe PDF ingestion (inspect_samples.py), strict JSON schema extraction (extraction_schema.py, extract_documents.py), deterministic domain validation (alidate_fields.py), dead-letter quarantine (error_handler.py), and three-metric accuracy reporting (ccuracy_report.py) into a live Flask operations console deployed at https://112233.pythonanywhere.com.
+* **Separated Evaluation & CI Gate (ccuracy_report.py):** Kept Known-Template Field Accuracy (21/21 = 100.0%, gated at --min-accuracy 95.0), Unseen Holdout Field Accuracy (4/5 = 80.0%, informational), and Operational Batch Yield (4/7 = 57.1%, informational) strictly separate so regressions are caught without blocking on known corrupted files.
+* **Production Operations & Verification (RUNBOOK.md, HANDOVER.md, 	ests/):** Added an on-call triage runbook, full handover documentation, 4 UI/CLI screenshots in docs/screenshots/, and a 13-test automated pytest suite (13 passed).
+
+## 2. What Was Left Out (Intentional v1 Scope Boundaries)
+* **Scanned / Image-Only OCR:** pypdf extracts embedded text streams only; rasterized PDFs without a text layer are intentionally routed to dead-letter quarantine (EMPTY_EXTRACTED_TEXT) rather than silently guessed.
+* **Persistent Database & Auth:** v1 processes batches statelessly into output/ and quarantine/ without user login or multi-tenant storage, keeping deployment lightweight and dependency-free.
+* **Corporate Suffix Regex Patch:** The local rule-based person_name extractor currently misses parenthesized corporate suffixes on the unseen holdout file (TechVista Solutions (Pvt.) Ltd.), leaving unseen holdout accuracy at 80.0% (4/5) while known academy templates stay at 100.0% (21/21).
+
+## 3. What I Would Do Next (v2 Roadmap)
+1. **Fix Local Corporate-Name Regex:** Extend the person_name pattern in extract_documents.py to support parenthesized legal suffixes such as (Pvt.) Ltd. and promote inv_2026_1142_corporate_holdout.pdf into the regression suite once verified.
+2. **Add OCR Fallback for Scanned PDFs:** Route EMPTY_EXTRACTED_TEXT files through Tesseract or a vision-capable LLM fallback before sending them to quarantine.
+3. **Add Scheduled Batch Ingestion & Webhook Alerts:** Trigger automated directory/email intake via cron and send Slack or email notifications whenever --min-accuracy 95.0 fails or quarantine volume spikes.
+---
+
+# SkillUp Academy, Client Handover & Architecture Summary
 
 **Project:** Invoice & Form Data Extraction Pipeline (`skillup-doc-extractor`)  
 **Prepared For:** SkillUp Academy Finance, Operations & Engineering Teams  
@@ -35,7 +53,7 @@ The SkillUp Academy extraction pipeline automates data capture from tuition invo
 
 ### What to Do Next (v2 Engineering Backlog)
 1. **Fix Local `person_name` Regex on Parenthesized Corporate Suffixes (Priority 1):**
-   * *Current Behavior & Temporary Workaround:* On unseen corporate invoices containing parenthesized legal suffixes (`Client: TechVista Solutions (Pvt.) Ltd.` in `holdout/inv_2026_1142_corporate_holdout.pdf`), `--mode local` falls back to `"Unknown"` (`4/5 = 80.0%`) because the local regex assumes parentheses on a name line only introduce `(Student ID: SUA-XXXX)`. Running `--mode openai` handles this layout today, **but `--mode openai` is a temporary workaround, not a fix**—relying on it indefinitely incurs ongoing per-document API costs.
+   * *Current Behavior & Temporary Workaround:* On unseen corporate invoices containing parenthesized legal suffixes (`Client: TechVista Solutions (Pvt.) Ltd.` in `holdout/inv_2026_1142_corporate_holdout.pdf`), `--mode local` falls back to `"Unknown"` (`4/5 = 80.0%`) because the local regex assumes parentheses on a name line only introduce `(Student ID: SUA-XXXX)`. Running `--mode openai` handles this layout today, **but `--mode openai` is a temporary workaround, not a fix**, relying on it indefinitely incurs ongoing per-document API costs.
    * *Real Fix:* Update the local `person_name` pattern in `extract_documents.py` to separate `(Student ID: ...)` metadata from corporate legal suffixes (`(Pvt.) Ltd.`, `(Ltd.)`, `(SMC-Pvt.)`), then graduate `holdout/inv_2026_1142_corporate_holdout.pdf` into the regression suite and add a new unseen holdout document.
 2. **Add Tesseract / Cloud Vision OCR Fallback:** Route image-only PDFs (`page_count > 0` with empty extracted text) to OCR before schema extraction.
 3. **Webhook / ERP Export Connector:** Push `validated_records.json` entries directly to SkillUp Academy's finance ledger with idempotency keys on `document_id`.
@@ -58,3 +76,4 @@ The SkillUp Academy extraction pipeline automates data capture from tuition invo
 | 10 | Separating `field_accuracy` from `batch_yield` & scoring quarantined ground-truth docs as `0` | Produces more conservative accuracy numbers when regressions cause quarantines | Eliminates survivorship bias; verified via `(21 - 6) / 21 = 15 / 21 (71.4%)` worked example |
 | 11 | Keeping `holdout_accuracy` (`4/5 = 80.0%`) separate from `field_accuracy` (`21/21 = 100.0%`) | Readers check two accuracy numbers instead of one blended average | Prevents known-template regressions from hiding inside a blended score |
 | 12 | Setting CI regression gate at `--min-accuracy 95.0` on `field_accuracy` only | Allows a single isolated field miss (`20/21 = 95.2%`) without halting releases | Blocks multi-field regressions (`<= 19/21 = 90.5%`) and quarantines (`71.4%`) without false-alarm fatigue |
+
