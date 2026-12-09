@@ -1,10 +1,10 @@
-# SkillUp Academy — Invoice & Form Data Foundation, Extraction, Validation, Error Handling, Accuracy Report & Production Handover
+﻿# SkillUp Academy — Invoice & Form Data Foundation, Extraction, Validation, Error Handling, Accuracy Report & Production Handover
 
 End-to-end, fault-tolerant document processing system for **SkillUp Academy** invoices, enrollment forms, and deferral/refund requests—combining safe PDF ingestion, strict JSON-schema extraction, deterministic business rule validation, dead-letter quarantine error handling, three-metric accuracy & yield reporting, and a deployable Flask/Gunicorn operations console.
 
 ## Live Deployment & Handover Docs
 
-* **Live Production Console (Railway):** `https://skillup-doc-extractor-production.up.railway.app` *(update with your active Railway public domain after deploy)*
+* **Live Production Console (PythonAnywhere):** `https://112233.pythonanywhere.com` 
 * **Client Handover Document:** [`HANDOVER.md`](HANDOVER.md) — Executive overview, scope boundaries, v2 backlog (`person_name` local regex fix vs. temporary `--mode openai` workaround), and all 12 engineering decisions & trade-offs.
 * **Production Operations & On-Call Runbook:** [`RUNBOOK.md`](RUNBOOK.md) — Startup checks, **2 AM CI Gate Failure Triage**, quarantine resolution workflows, and alert severity matrix.
 
@@ -15,7 +15,7 @@ End-to-end, fault-tolerant document processing system for **SkillUp Academy** in
 3. **Task 3 — Deterministic Domain Field Validation (`validate_fields.py`):** Enforces calendar validity, `SUA-XXXX` student ID format, line-item math reconciliation, and 5% educational tax vs. corporate tax-exempt rules in a single pass.
 4. **Task 4 — Fault-Tolerant Batch Execution & Dead-Letter Quarantine (`error_handler.py`):** Wraps every document in per-file error boundaries so clean records export to `validated_records.json` while corrupt/invalid files route to `quarantine_report.json` with `stage`, `error_code`, and `recommended_action` (`0` unhandled crashes).
 5. **Task 5 — Accuracy, Holdout & Operational Yield Reporting (`accuracy_report.py`):** Generates `reports/accuracy_report.{json,md}` separating `field_accuracy` (`21/21 = 100.0%`, gated at `--min-accuracy 95.0`), `holdout_accuracy` (`4/5 = 80.0%`, informational), and `batch_yield` (`4/7 = 57.1%`, informational), with no-survivorship-bias denominator scoring.
-6. **Task 6 — Production Web Console, API & Handover (`app.py`, `Procfile`, `RUNBOOK.md`, `HANDOVER.md`):** Exposes a unified web dashboard (`/`, `/extract`) and REST endpoints (`/health`, `/api/report`, `/api/batch`, `/api/extract`) ready for Gunicorn/Railway deployment.
+6. **Task 6 — Production Web Console, API & Handover (`app.py`, `Procfile`, `RUNBOOK.md`, `HANDOVER.md`):** Exposes a unified web dashboard (`/`, `/extract`) and REST endpoints (`/health`, `/api/report`, `/api/batch`, `/api/extract`) ready for Gunicorn/PythonAnywhere deployment.
 
 ## Quickstart & Verification
 
